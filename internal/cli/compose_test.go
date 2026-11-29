@@ -253,3 +253,21 @@ func TestCompose_FromTheAddressGmailSendsAsByDefault(t *testing.T) {
 		t.Errorf("reply to mail sent to %s:\n%s", work, raw)
 	}
 }
+
+func TestCompose_SignedWithGmailsSignature(t *testing.T) {
+	h := newHarness(t, work)
+	h.gmail[work].Signature = "<div>Yours, Work</div>"
+	h.mustRun("sync")
+	var drafted string
+	h.edit = func(old string) string {
+		drafted = old
+		return strings.Replace(old, "To: ", "To: bob@example.com", 1)
+	}
+	h.stdin = "y\n"
+
+	h.run("compose", "-s", "Lunch")
+
+	if !strings.Contains(drafted, "\n\n-- \nYours, Work\n") || !strings.Contains(h.sentText(work), "Yours, Work") {
+		t.Errorf("drafted:\n%s\nsent:\n%s", drafted, h.sentText(work))
+	}
+}

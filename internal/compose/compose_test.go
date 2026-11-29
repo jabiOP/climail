@@ -377,3 +377,29 @@ func TestEditorCmd_OpensAtTheLine(t *testing.T) {
 		t.Errorf("line 0: %q", got)
 	}
 }
+
+func TestWithSignature_GoesUnderWhereYouWrite(t *testing.T) {
+	for _, tc := range []struct{ name, body, want string }{
+		{"new mail", "\n", "\n\n-- \nAlice Smith\nAcme\n"},
+		{"reply", "\n\nOn Fri, Alice wrote:\n> hi\n", "\n\n-- \nAlice Smith\nAcme\n\nOn Fri, Alice wrote:\n> hi\n"},
+	} {
+		d := compose.WithSignature(compose.Draft{Body: tc.body}, "Alice Smith\nAcme")
+		if d.Body != tc.want {
+			t.Errorf("%s: body = %q, want %q", tc.name, d.Body, tc.want)
+		}
+	}
+	if d := compose.WithSignature(compose.Draft{Body: "\n"}, ""); d.Body != "\n" {
+		t.Errorf("no signature: body = %q", d.Body)
+	}
+}
+
+func TestWithSignature_SentAsItsOwnLines(t *testing.T) {
+	d := compose.WithSignature(compose.Draft{Body: "\n"}, "Alice Smith\nAcme")
+	html, err := compose.HTML("Thanks!" + d.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(html, "<p>--<br>") || !strings.Contains(html, "Alice Smith<br>") {
+		t.Errorf("HTML = %q", html)
+	}
+}

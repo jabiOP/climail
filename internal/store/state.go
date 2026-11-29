@@ -101,8 +101,8 @@ func (s *Store) ReplaceSendAs(ctx context.Context, account string, list []model.
 			return err
 		}
 		for _, a := range list {
-			if _, err := tx.q.ExecContext(ctx, `INSERT OR REPLACE INTO send_as (account_id, email, name, is_default)
-				VALUES (?, ?, ?, ?)`, account, a.Email, a.Name, a.Default); err != nil {
+			if _, err := tx.q.ExecContext(ctx, `INSERT OR REPLACE INTO send_as (account_id, email, name, is_default, signature)
+				VALUES (?, ?, ?, ?, ?)`, account, a.Email, a.Name, a.Default, a.Signature); err != nil {
 				return err
 			}
 		}
@@ -113,7 +113,7 @@ func (s *Store) ReplaceSendAs(ctx context.Context, account string, list []model.
 // SendAs lists the addresses an account can send from, the default first;
 // empty until a sync has fetched them.
 func (s *Store) SendAs(ctx context.Context, account string) ([]model.SendAs, error) {
-	rows, err := s.q.QueryContext(ctx, `SELECT email, name, is_default FROM send_as WHERE account_id = ?
+	rows, err := s.q.QueryContext(ctx, `SELECT email, name, is_default, signature FROM send_as WHERE account_id = ?
 		ORDER BY is_default DESC, email`, account)
 	if err != nil {
 		return nil, err
@@ -122,7 +122,7 @@ func (s *Store) SendAs(ctx context.Context, account string) ([]model.SendAs, err
 	var out []model.SendAs
 	for rows.Next() {
 		var a model.SendAs
-		if err := rows.Scan(&a.Email, &a.Name, &a.Default); err != nil {
+		if err := rows.Scan(&a.Email, &a.Name, &a.Default, &a.Signature); err != nil {
 			return nil, err
 		}
 		out = append(out, a)

@@ -359,3 +359,22 @@ func TestApply_ThreadsOfSeveralAccounts(t *testing.T) {
 		t.Errorf("after undo: a1 %v, b1 %v", labels(t, st, "a1"), b.Labels)
 	}
 }
+
+func TestSigned_AddsTheSendersGmailSignature(t *testing.T) {
+	svc, st := setup(t)
+	st.ReplaceSendAs(ctx, acct, []model.SendAs{
+		{Email: acct, Default: true, Signature: "<div>Ana Gil<br><b>Acme</b></div>"},
+		{Email: "boss@domain.com", Signature: "<div>The Boss</div>"},
+		{Email: "quiet@domain.com"},
+	})
+
+	for _, tc := range []struct{ from, want string }{
+		{"", "\n\n-- \nAna Gil\n**Acme**\n"},
+		{"Boss@domain.com", "\n\n-- \nThe Boss\n"},
+		{"quiet@domain.com", "\n"},
+	} {
+		if d := svc.Signed(ctx, compose.Draft{Account: acct, From: tc.from, Body: "\n"}); d.Body != tc.want {
+			t.Errorf("from %q: body = %q, want %q", tc.from, d.Body, tc.want)
+		}
+	}
+}

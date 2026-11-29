@@ -792,6 +792,19 @@ func TestCompose_FromTheDefaultSendAsAddress(t *testing.T) {
 	}
 }
 
+func TestCompose_SignedWithGmailsSignature(t *testing.T) {
+	for _, key := range []string{"c", "R", "f"} {
+		f := newFixture(t, 100, 24)
+		f.st.ReplaceSendAs(context.Background(), workAcct, []model.SendAs{{Email: workAcct, Default: true, Signature: "<div>Yours, You</div>"}})
+
+		f.keys(key)
+
+		if c := f.model().composing; c == nil || !strings.HasPrefix(c.base.Body, "\n\n-- \nYours, You\n") {
+			t.Errorf("%s: composing %+v, want it signed", key, c)
+		}
+	}
+}
+
 func TestReplyAll_IncludesEveryone(t *testing.T) {
 	f := newFixture(t, 130, 24)
 
