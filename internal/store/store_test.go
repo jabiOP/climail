@@ -349,13 +349,13 @@ func TestSendAs_ReplacedPerAccountDefaultFirst(t *testing.T) {
 	s.ReplaceSendAs(ctx, "other@x.com", []model.SendAs{{Email: "other@x.com", Default: true}})
 
 	if err := s.ReplaceSendAs(ctx, acct, []model.SendAs{
-		{Email: acct, Name: "Me"}, {Email: "me@domain.com", Name: "Me at work", Default: true},
+		{Email: acct, Name: "Me"}, {Email: "me@domain.com", Name: "Me at work", Default: true, Signature: "<b>Me</b>"},
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	got, err := s.SendAs(ctx, acct)
-	want := []model.SendAs{{Email: "me@domain.com", Name: "Me at work", Default: true}, {Email: acct, Name: "Me"}}
+	want := []model.SendAs{{Email: "me@domain.com", Name: "Me at work", Default: true, Signature: "<b>Me</b>"}, {Email: acct, Name: "Me"}}
 	if diff := cmp.Diff(want, got); err != nil || diff != "" {
 		t.Errorf("SendAs: %v (-want +got):\n%s", err, diff)
 	}

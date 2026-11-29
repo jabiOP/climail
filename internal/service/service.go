@@ -421,6 +421,19 @@ func (s *Service) SendAs(ctx context.Context, account string) []string {
 	return out
 }
 
+// Signed adds to a new mail, reply or forward the signature Gmail has for
+// the address it goes from, as Markdown (pictures in it are left out).
+func (s *Service) Signed(ctx context.Context, d compose.Draft) compose.Draft {
+	list, _ := s.store.SendAs(ctx, d.Account) // none cached: no signature
+	for _, a := range list {
+		if strings.EqualFold(a.Email, d.Sender()) && a.Signature != "" {
+			sig, _ := compose.MarkdownFromHTML(a.Signature)
+			return compose.WithSignature(d, sig)
+		}
+	}
+	return d
+}
+
 // DefaultFrom is the address new mail from the account goes from, when not
 // its own (Gmail's default "Send mail as"); "" for its own.
 func (s *Service) DefaultFrom(ctx context.Context, account string) string {

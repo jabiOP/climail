@@ -136,7 +136,7 @@ func (m Model) forward() (tea.Model, tea.Cmd) {
 	return m.composeWith(t, msg.ID, "forward-", func(paths []string) compose.Draft {
 		d := compose.Forward(msg, t.Account, paths, m.deps.Now())
 		d.From = m.deps.Service.DefaultFrom(m.ctx, t.Account)
-		return d
+		return m.deps.Service.Signed(m.ctx, d)
 	})
 }
 

@@ -115,6 +115,16 @@ func Forward(orig model.Message, account string, attach []string, now time.Time)
 		Body: "\n\n" + header + "\n" + orig.Body}
 }
 
+// WithSignature adds sig (Markdown) under the line where the message is
+// written, after a "-- " line, above what's quoted or forwarded (Gmail's
+// place for it).
+func WithSignature(d Draft, sig string) Draft {
+	if sig = strings.TrimSpace(sig); sig != "" {
+		d.Body = "\n\n-- \n" + sig + "\n" + strings.TrimPrefix(d.Body, "\n")
+	}
+	return d
+}
+
 // FromDraft continues a draft saved in Gmail, its formatting as Markdown
 // (see DraftBody). attach are its attachments, downloaded.
 func FromDraft(m model.Message, account string, attach []string) Draft {

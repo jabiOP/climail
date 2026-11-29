@@ -792,6 +792,19 @@ func TestCompose_FromTheDefaultSendAsAddress(t *testing.T) {
 	}
 }
 
+func TestCompose_SignedWithGmailsSignature(t *testing.T) {
+	for _, key := range []string{"c", "R", "f"} {
+		f := newFixture(t, 100, 24)
+		f.st.ReplaceSendAs(context.Background(), workAcct, []model.SendAs{{Email: workAcct, Default: true, Signature: "<div>Yours, You</div>"}})
+
+		f.keys(key)
+
+		if c := f.model().composing; c == nil || !strings.HasPrefix(c.base.Body, "\n\n-- \nYours, You\n") {
+			t.Errorf("%s: composing %+v, want it signed", key, c)
+		}
+	}
+}
+
 func TestReplyAll_IncludesEveryone(t *testing.T) {
 	f := newFixture(t, 130, 24)
 
@@ -1779,6 +1792,22 @@ func TestSendDelay_UndoBringsTheMailBackToTheEditor(t *testing.T) {
 	if text, _ := os.ReadFile(c.path); !strings.Contains(string(text), "Will do!") ||
 		!strings.Contains(string(text), "Subject: Re: Launch plan") {
 		t.Errorf("the draft reopened lost what was written:\n%s", text)
+	}
+}
+
+func TestSendDelay_UndoClearsTheCountToSend(t *testing.T) {
+	f := newFixtureWith(t, 100, 24, Deps{SendDelay: 5 * time.Second})
+	f.keys("R")
+	f.editDraft(func(old string) string { return strings.Replace(old, "\n\n", "\n\nWill do!", 1) })
+	f.keys("y")
+	if f.model().status.Pending != 1 {
+		t.Fatalf("pending = %d, want the held mail counted", f.model().status.Pending)
+	}
+
+	f.keys("u")
+
+	if f.model().status.Pending != 0 {
+		t.Errorf("pending = %d after undo, want 0:\n%s", f.model().status.Pending, f.view())
 	}
 }
 

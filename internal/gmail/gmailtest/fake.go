@@ -30,6 +30,8 @@ type Fake struct {
 	Err error
 	// Name is the display name Gmail's send-as settings give the account's address.
 	Name string
+	// Signature is the one Gmail's send-as settings give the account's address (HTML).
+	Signature string
 	// Aliases are the other addresses it can send from; one Default replaces the account's own as default.
 	Aliases []model.SendAs
 
@@ -415,7 +417,7 @@ func (f *Fake) add(m model.Message, files [][]byte) {
 func (f *Fake) SendAs(ctx context.Context) ([]model.SendAs, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	own := model.SendAs{Email: f.Email, Name: f.Name, Default: true}
+	own := model.SendAs{Email: f.Email, Name: f.Name, Default: true, Signature: f.Signature}
 	for _, a := range f.Aliases {
 		own.Default = own.Default && !a.Default
 	}

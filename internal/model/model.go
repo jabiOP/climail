@@ -32,6 +32,8 @@ type SendAs struct {
 	Email   string
 	Name    string // the display name mail from it goes out with
 	Default bool   // the one Gmail sends new mail from
+	// Signature is the one set in Gmail for this address (HTML; "": none).
+	Signature string
 }
 
 // String is the full form, "Alice Smith <alice@example.com>".

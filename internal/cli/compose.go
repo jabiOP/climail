@@ -123,8 +123,14 @@ func newForwardCmd(app *App) *cobra.Command {
 
 // editAndSend opens the draft in the editor, then asks whether to send it.
 // A draft not sent is saved in Gmail's Drafts; one that can't be read as a
-// mail stays on disk, and the path is printed.
+// mail stays on disk, and the path is printed. base is new (a mail, reply or
+// forward), so it gets the sender's signature.
 func (a *App) editAndSend(ctx context.Context, base compose.Draft) error {
+	svc, err := a.Service()
+	if err != nil {
+		return err
+	}
+	base = svc.Signed(ctx, base)
 	path, err := compose.WriteDraft(a.Paths.DraftDir(), base, a.Now())
 	if err != nil {
 		return err
@@ -134,10 +140,6 @@ func (a *App) editAndSend(ctx context.Context, base compose.Draft) error {
 		fmt.Fprint(a.Stderr, question)
 		answer, _ := in.ReadString('\n') // EOF: no answer, so nothing happens
 		return strings.ToLower(strings.TrimSpace(answer))
-	}
-	svc, err := a.Service()
-	if err != nil {
-		return err
 	}
 	kept := func() error {
 		fmt.Fprintf(a.Stderr, "Not saved. The draft is in %s\n", path)

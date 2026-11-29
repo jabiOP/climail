@@ -51,7 +51,9 @@ conversation; they, and drafts continued, open the editor on the message's first
 micro, kak, mg, helix; other editors open at the top). `From:` is the address the mail goes from, as in Gmail's "Send mail as"
 settings: new mail and forwards from your default one, a reply from the one the message was sent to (else the default).
 Change it to any address you send as, or another of your accounts (its address or its start, `home`), on new mail and
-forwards; a reply, or a draft continued, stays in its conversation's account (any of its addresses). When the editor
+forwards; a reply, or a draft continued, stays in its conversation's account (any of its addresses). New mail, replies
+and forwards come with the signature set in Gmail for the address they go from, under where you write, after a `-- `
+line, in Markdown (pictures in it are left out; changing `From:` doesn't change it); `climail send` adds none. When the editor
 closes, climail asks, naming that address first (`From you@work.example: send …?`): `y` send, `e` edit again, `q` save it in Gmail's Drafts (a file
 climail can't read as a mail stays on disk instead, and its path is shown), `d` discard it (neither sent nor saved; a
 draft continued from Drafts stays there as it was). In Drafts (`gd`), `enter` continues a draft,

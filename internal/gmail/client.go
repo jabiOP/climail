@@ -227,7 +227,7 @@ func (c *Client) SendAs(ctx context.Context) ([]model.SendAs, error) {
 	}
 	out := make([]model.SendAs, len(resp.SendAs))
 	for i, s := range resp.SendAs {
-		out[i] = model.SendAs{Email: s.SendAsEmail, Name: s.DisplayName, Default: s.IsDefault}
+		out[i] = model.SendAs{Email: s.SendAsEmail, Name: s.DisplayName, Default: s.IsDefault, Signature: s.Signature}
 	}
 	return out, nil
 }
