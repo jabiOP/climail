@@ -503,10 +503,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		next, cmd := m.startCompose(msg.draft)
-		if c := next.(Model).composing; c != nil {
-			c.undone = true
+		n := next.(Model)
+		if n.composing != nil {
+			n.composing.undone = true
 		}
-		return next, tea.Batch(cmd, m.load())
+		return n, tea.Batch(cmd, n.load()) // n's load: m's would be dropped as stale
 	case undoneMsg:
 		m.message, m.isError = "Undone", false
 		if msg.err != nil {

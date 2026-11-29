@@ -1782,6 +1782,22 @@ func TestSendDelay_UndoBringsTheMailBackToTheEditor(t *testing.T) {
 	}
 }
 
+func TestSendDelay_UndoClearsTheCountToSend(t *testing.T) {
+	f := newFixtureWith(t, 100, 24, Deps{SendDelay: 5 * time.Second})
+	f.keys("R")
+	f.editDraft(func(old string) string { return strings.Replace(old, "\n\n", "\n\nWill do!", 1) })
+	f.keys("y")
+	if f.model().status.Pending != 1 {
+		t.Fatalf("pending = %d, want the held mail counted", f.model().status.Pending)
+	}
+
+	f.keys("u")
+
+	if f.model().status.Pending != 0 {
+		t.Errorf("pending = %d after undo, want 0:\n%s", f.model().status.Pending, f.view())
+	}
+}
+
 func TestSendDelay_TooLateToUndo(t *testing.T) {
 	clock := now
 	f := newFixtureWith(t, 100, 24, Deps{SendDelay: 5 * time.Second})
