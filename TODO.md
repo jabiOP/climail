@@ -58,8 +58,6 @@ Last updated: 2026-11-29
 
 ## Later
 
-- TUI: label picker to add/remove labels
-
 ## Known issues
 
 
