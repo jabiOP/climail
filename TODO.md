@@ -2,7 +2,7 @@
 
 Status: Initial development
 
-Last updated: 2026-11-27
+Last updated: 2026-11-29
 
 ## Done
 
@@ -49,8 +49,9 @@ Last updated: 2026-11-27
 
 - Manual check against real Gmail accounts (done: login, first and incremental sync, actions, sending with attachments,
   daemon on macOS, All accounts and colors, "Send mail as", `O` on mailboxes and conversations, attachment open,
-  recipients by name, Read Together, first-sync progress on a fresh login): Bcc, reply in the right conversation,
-  forward with attachments, Gmail search, drafts (save, continue one started on the web, send),
+  recipients by name, Read Together, first-sync progress on a fresh login, Gmail search): Bcc (Gmail records it on sent mail,
+  not in To; the recipient's side unchecked), reply in the right conversation,
+  forward with attachments, drafts (save, continue one started on the web, send),
   formatted mail as it looks in Gmail, a draft's compose window opening in Gmail with `O`,
   macOS asking before opening a risky attachment (e.g. a `.terminal` file) with `A`,
   framed panes and account colors on a light terminal, undo send (with and without the daemon), `V` on a real newsletter (and a message with inline images), the mouse (clicks and wheel, in iTerm2 and macOS Terminal)
