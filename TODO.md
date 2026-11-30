@@ -50,13 +50,14 @@ Last updated: 2026-11-29
 ## Next
 
 - Manual check against real Gmail accounts (done: login, first and incremental sync, actions, sending with attachments,
-  daemon on macOS, All accounts and colors, "Send mail as", `O` on mailboxes and conversations, attachment open,
+  daemon on macOS, All accounts and colors, "Send mail as", `O` on mailboxes, conversations and drafts, attachment open,
   recipients by name, Read Together, first-sync progress on a fresh login, Gmail search, Bcc, reply in the right
-  conversation, forward with attachments, drafts saved and continued in climail then sent, undo send with the daemon, replies and forwards keeping the
-  original's formatting, `V` on a message with inline images):
-  continuing a draft started on the web, formatted mail as it looks in Gmail, a draft's compose window opening in Gmail with `O`,
-  macOS asking before opening a risky attachment (e.g. a `.terminal` file) with `A`,
-  framed panes and account colors on a light terminal, undo send without the daemon, a Gmail signature in new mail and replies (and as it looks when sent), `V` on a real newsletter, the mouse (clicks and wheel, in iTerm2 and macOS Terminal)
+  conversation, forward with attachments, drafts saved and continued in climail then sent, drafts started on the web
+  continued, undo send with and without the daemon, replies and forwards keeping the original's formatting, formatted
+  mail as it looks in Gmail, a Gmail signature in new mail and replies, `V` on a newsletter and on a message with
+  inline images, framed panes and account colors on a light terminal, the mouse in iTerm2 and macOS Terminal):
+  a signature's logo as it looks when sent; macOS asking before opening a risky attachment (e.g. a `.terminal` file)
+  with `A` (saved files do carry the quarantine mark)
 
 ## Later
 
