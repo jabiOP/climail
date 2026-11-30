@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os/exec"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/charmbracelet/bubbles/cursor"
@@ -122,6 +123,7 @@ type Model struct {
 	retrying  bool        // a retryMsg is on its way
 	message   string
 	isError   bool
+	sending   string      // the message once held mail goes ("From …: sending …"), replacing its "u to undo" one
 	undos     []undoEntry // the changes u undoes, the newest last
 	pending   string      // first key of a two-key command: "d" or "g"
 	help      bool
@@ -491,7 +493,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case msg.saving:
 			m.message, m.isError = "Saved in Drafts", false
 		case msg.held != nil:
-			m.message, m.isError = fmt.Sprintf("From %s: sending %s in %s · u to undo", msg.from, msg.summary, m.deps.SendDelay), false
+			m.sending = "From " + msg.from + ": sending " + msg.summary
+			m.message, m.isError = fmt.Sprintf("%s in %s · u to undo", m.sending, m.deps.SendDelay), false
 			m.undos = append(m.undos, undoEntry{send: msg.held})
 			m.undos = m.undos[max(len(m.undos)-maxUndos, 0):]
 			if m.deps.Sync == nil {
@@ -504,6 +507,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.syncing = m.deps.Sync != nil
 		return m, tea.Batch(m.load(), m.syncCmd())
 	case sendDueMsg: // a mail held back is due: send it now, not at the next tick
+		if m.sending != "" && strings.HasPrefix(m.message, m.sending+" in ") { // too late to undo: don't offer it
+			m.message = m.sending
+		}
 		m.syncing = true
 		return m, m.syncCmd()
 	case unsentMsg:

@@ -1873,6 +1873,19 @@ func TestSendDelay_UndoClearsTheCountToSend(t *testing.T) {
 	}
 }
 
+func TestSendDelay_OverTheMessageNoLongerOffersUndo(t *testing.T) {
+	f := newFixtureWith(t, 100, 24, Deps{SendDelay: 5 * time.Second})
+	f.keys("R")
+	f.editDraft(func(old string) string { return strings.Replace(old, "\n\n", "\n\nWill do!", 1) })
+	f.keys("y")
+
+	f.send(sendDueMsg{}) // the delay is over: the mail goes
+
+	if msg := f.model().message; strings.Contains(msg, "u to undo") || !strings.Contains(msg, "sending “Re: Launch plan") {
+		t.Errorf("message %q", msg)
+	}
+}
+
 func TestSendDelay_TooLateToUndo(t *testing.T) {
 	clock := now
 	f := newFixtureWith(t, 100, 24, Deps{SendDelay: 5 * time.Second})
