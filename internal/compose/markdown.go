@@ -148,13 +148,15 @@ func originalHTML(m model.Message) string {
 }
 
 // html is the draft's HTML part: its Markdown rendered, and the original it
-// quotes or forwards with its own formatting, unless that text was edited.
-func (d Draft) html() (string, error) {
+// quotes or forwards with its own formatting, unless that text was edited
+// (quoted says which).
+func (d Draft) html() (html string, quoted bool, err error) {
 	if own, ok := strings.CutSuffix(trimLines(d.Body), trimLines(d.Quoted.Text)); ok && d.Quoted.HTML != "" {
 		h, err := HTML(own)
-		return strings.TrimSuffix(h, "\n") + quoteStart + strings.TrimPrefix(d.Quoted.HTML, strings.TrimPrefix(quoteStart, "<br>")) + "\n", err
+		return strings.TrimSuffix(h, "\n") + quoteStart + strings.TrimPrefix(d.Quoted.HTML, strings.TrimPrefix(quoteStart, "<br>")) + "\n", true, err
 	}
-	return HTML(d.Body)
+	html, err = HTML(d.Body)
+	return html, false, err
 }
 
 // quotedIn finds the original a draft climail saved quotes, with its

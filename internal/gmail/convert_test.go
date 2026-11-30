@@ -87,6 +87,28 @@ func TestFromAPI_PrefersPlainTextAndListsAttachments(t *testing.T) {
 	}
 }
 
+func TestFromAPI_InlineImagesHaveTheirContentID(t *testing.T) {
+	m := &gmailapi.Message{Payload: &gmailapi.MessagePart{MimeType: "multipart/related", Parts: []*gmailapi.MessagePart{
+		part("text/html", "text/html; charset=utf-8", `<img src="cid:ii_1">`),
+		{MimeType: "image/png", Filename: "logo.png", Body: &gmailapi.MessagePartBody{AttachmentId: "att1"},
+			Headers: []*gmailapi.MessagePartHeader{{Name: "Content-ID", Value: "<ii_1>"}}},
+	}}}
+
+	got := gmail.FromAPI("a", m)
+
+	if len(got.Attachments) != 1 || got.Attachments[0].ContentID != "ii_1" {
+		t.Errorf("attachments %+v", got.Attachments)
+	}
+	got.HTML = `<img src="cid:ii_1">`
+	if diff := got.InlineImages(); len(diff) != 1 || diff[0] != 0 {
+		t.Errorf("InlineImages = %v", diff)
+	}
+	got.HTML = `<p>no images</p>`
+	if diff := got.InlineImages(); len(diff) != 0 {
+		t.Errorf("InlineImages = %v", diff)
+	}
+}
+
 func TestFromAPI_ConvertsHTMLOnlyBody(t *testing.T) {
 	m := &gmailapi.Message{Payload: part("text/html", "", "<p>Hi <b>there</b></p><p>Bye</p>")}
 

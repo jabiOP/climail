@@ -50,6 +50,12 @@ type Draft struct {
 // original's own formatting inside).
 type Quoted struct {
 	Text, HTML string
+	Inline     []Inline // the pictures its HTML shows, sent with it
+}
+
+// Inline is a picture an HTML part shows ("cid:" ContentID), from a file.
+type Inline struct {
+	ContentID, Path string
 }
 
 // Sender is the address the draft goes from.
@@ -145,8 +151,16 @@ func WithSignature(d Draft, sig string) Draft {
 func FromDraft(m model.Message, account string, attach []string) Draft {
 	body, _ := DraftBody(m)
 	q, _ := quotedIn(m)
+	var files []string
+	for i, path := range attach { // the pictures the quote shows stay inline
+		if i < len(m.Attachments) && m.Attachments[i].ContentID != "" && strings.Contains(q.HTML, "cid:"+m.Attachments[i].ContentID) {
+			q.Inline = append(q.Inline, Inline{ContentID: m.Attachments[i].ContentID, Path: path})
+		} else {
+			files = append(files, path)
+		}
+	}
 	d := Draft{Account: account, To: addresses(m.To), Cc: addresses(m.Cc), Bcc: addresses(m.Bcc), Subject: m.Subject,
-		Body: body, Attach: attach, DraftID: m.ID, InReplyTo: m.InReplyTo, References: m.References, Quoted: q}
+		Body: body, Attach: files, DraftID: m.ID, InReplyTo: m.InReplyTo, References: m.References, Quoted: q}
 	if m.From.Email != "" && !strings.EqualFold(m.From.Email, account) { // written to go from another of its addresses
 		d.From = m.From.Email
 	}

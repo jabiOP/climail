@@ -455,15 +455,15 @@ func (f *Fake) AttachmentData(ctx context.Context, messageID string, index int) 
 	return []byte("contents of " + m.Attachments[index].Filename), nil
 }
 
-func (f *Fake) MessageHTML(ctx context.Context, messageID string) (string, error) {
+func (f *Fake) MessageAsSent(ctx context.Context, messageID string) (model.Message, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.begin("MessageHTML"); err != nil {
-		return "", err
+	if err := f.begin("MessageAsSent"); err != nil {
+		return model.Message{}, err
 	}
 	m, ok := f.msgs[messageID]
 	if !ok {
-		return "", gmail.ErrNotFound
+		return model.Message{}, gmail.ErrNotFound
 	}
-	return m.HTML, nil
+	return m, nil
 }

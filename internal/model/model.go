@@ -60,6 +60,9 @@ type Attachment struct {
 	Filename string
 	MimeType string
 	Size     int64
+	// ContentID names it in the message's HTML ("cid:…") when it's shown
+	// inline, like a picture pasted in.
+	ContentID string `json:",omitempty"`
 }
 
 type Message struct {
@@ -82,6 +85,17 @@ type Message struct {
 	InReplyTo   string
 	References  string
 	Attachments []Attachment
+}
+
+// InlineImages are the indexes of the attachments its HTML shows inline.
+func (m Message) InlineImages() []int {
+	var out []int
+	for i, a := range m.Attachments {
+		if a.ContentID != "" && strings.Contains(m.HTML, "cid:"+a.ContentID) {
+			out = append(out, i)
+		}
+	}
+	return out
 }
 
 func (m Message) Has(label string) bool { return slices.Contains(m.Labels, label) }

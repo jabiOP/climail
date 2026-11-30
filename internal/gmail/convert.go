@@ -84,7 +84,8 @@ func body(root *gmailapi.MessagePart) (string, string, []model.Attachment) {
 	var plain, htmlText string
 	var atts []model.Attachment
 	for _, p := range attachmentParts(root) {
-		a := model.Attachment{Filename: p.Filename, MimeType: p.MimeType}
+		a := model.Attachment{Filename: p.Filename, MimeType: p.MimeType,
+			ContentID: strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(header(p, "Content-ID")), "<"), ">")}
 		if p.Body != nil {
 			a.ID, a.Size = p.Body.AttachmentId, p.Body.Size
 		}

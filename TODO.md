@@ -42,7 +42,7 @@ Last updated: 2026-11-29
 - Spam: `!` reports spam (in Spam: not spam), `climail spam`; undoable like the other actions
 - `V` views the `▶` message in the browser as sent: its HTML fetched from Gmail, written privately with scripts blocked
 - Signatures: new mail, replies and forwards (TUI and CLI) come with the one set in Gmail for the address they go from, as Markdown
-- Replies and forwards (TUI and CLI) send the original with its formatting (its HTML fetched from Gmail, in Gmail's quote block), unless its quoted text was edited; offline, its text
+- Replies and forwards (TUI and CLI) send the original with its formatting (its HTML fetched from Gmail, in Gmail's quote block, pictures shown inline sent along inline), unless its quoted text was edited; offline, its text
 - Undo send: the TUI holds mail `send_delay` (5s) after `y`; `u` takes it back to the editor (a continued draft goes back to Drafts); the CLI sends at once
 - TUI mouse (`mouse = true`): clicks select a mailbox, conversation or message and open it when already selected; the wheel moves the list and scrolls the reader
 - Each account has a color (Google Calendar's event colors, as in clindar): sidebar dot, list title, a stripe on each conversation in All accounts; chosen from Google Calendar's 24 (clindar's palette, in a grid by family) with `C` in the sidebar, or `[account_colors]` in config.toml

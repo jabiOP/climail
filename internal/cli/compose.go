@@ -82,8 +82,10 @@ func newReplyCmd(app *App) *cobra.Command {
 				return err
 			}
 			sendAs := svc.SendAs(ctx, acct)
-			orig := app.withHTML(ctx, acct, compose.ReplyTarget(t, acct, sendAs...))
-			return app.editAndSend(ctx, compose.Reply(t, orig, acct, all, app.Now(), sendAs...))
+			orig, inline := app.Original(ctx, acct, compose.ReplyTarget(t, acct, sendAs...), app.composeDir("reply-"))
+			d := compose.Reply(t, orig, acct, all, app.Now(), sendAs...)
+			d.Quoted.Inline = inline
+			return app.editAndSend(ctx, d)
 		},
 	}
 	addAccountFlag(cmd, &account)
@@ -108,11 +110,14 @@ func newForwardCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			files, err := app.forwardFiles(ctx, acct, t)
+			dir := app.composeDir("forward-")
+			orig, inline := app.Original(ctx, acct, t.Latest(), dir)
+			files, err := app.forwardFiles(ctx, acct, orig, dir)
 			if err != nil {
 				fmt.Fprintf(app.Stderr, "climail: warning: the attachments aren't included: %v\n", err)
 			}
-			d := compose.Forward(app.withHTML(ctx, acct, t.Latest()), acct, files, app.Now())
+			d := compose.Forward(orig, acct, files, app.Now())
+			d.Quoted.Inline = inline
 			d.From = app.defaultFrom(ctx, acct)
 			return app.editAndSend(ctx, f.over(d))
 		},

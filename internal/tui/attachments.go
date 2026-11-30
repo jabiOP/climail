@@ -182,37 +182,43 @@ func (m Model) editDraft(t model.Thread, d model.Message) (tea.Model, tea.Cmd) {
 
 // composeWith opens a draft made from msg, one of the conversation's
 // messages: with its attachments, downloaded into a folder named after
-// dirPrefix ("": none), and, to quote it, with its HTML from Gmail (its text
-// is quoted when that fails).
+// dirPrefix ("": none), and, to quote it, as it was sent (see Deps.Original).
 func (m Model) composeWith(t model.Thread, msg model.Message, dirPrefix string, quote bool,
 	draft func(orig model.Message, paths []string) compose.Draft) (tea.Model, tea.Cmd) {
 	var refs []model.AttachmentRef
 	if dirPrefix != "" && m.deps.Download != nil {
 		refs = attachmentsOf(t, msg.ID)
 	}
-	fetchHTML := m.deps.MessageHTML
+	original := m.deps.Original
 	if !quote {
-		fetchHTML = nil
+		original = nil
 	}
-	if len(refs) == 0 && fetchHTML == nil {
+	if len(refs) == 0 && original == nil {
 		return m.startCompose(draft(msg, nil))
 	}
 	m.message = "Fetching the message…"
 	if len(refs) > 0 {
 		m.message = "Fetching the attachments…"
 	}
+	if dirPrefix == "" {
+		dirPrefix = "reply-"
+	}
 	dl, ctx, account := m.deps.Download, m.ctx, t.Account
 	dir := filepath.Join(m.deps.OpenDir, dirPrefix+m.deps.Now().Format("20060102-150405.000"))
 	return m, func() tea.Msg {
-		if fetchHTML != nil {
-			msg.HTML, _ = fetchHTML(ctx, account, msg.ID) // failing: its text is quoted
+		var inline []compose.Inline
+		if original != nil {
+			msg, inline = original(ctx, account, msg, dir)
+			refs = slices.DeleteFunc(refs, func(r model.AttachmentRef) bool { return slices.Contains(msg.InlineImages(), r.Index) })
 		}
 		var paths []string
 		var err error
 		if len(refs) > 0 {
 			paths, err = dl(ctx, account, refs, dir)
 		}
-		return composeMsg{draft: draft(msg, paths), err: err}
+		d := draft(msg, paths)
+		d.Quoted.Inline = inline
+		return composeMsg{draft: d, err: err}
 	}
 }
 

@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 
 	"github.com/spf13/cobra"
 
 	"github.com/jabiOP/climail/internal/browser"
+	"github.com/jabiOP/climail/internal/compose"
 	"github.com/jabiOP/climail/internal/download"
 	"github.com/jabiOP/climail/internal/model"
 	"github.com/jabiOP/climail/internal/output"
@@ -35,29 +37,43 @@ func (a *App) Download(ctx context.Context, account string, refs []model.Attachm
 	return download.All(ctx, a.fetcher(ctx, account), refs, dir)
 }
 
-// MessageHTML fetches a message's HTML from Gmail ("" when it's plain text only).
-func (a *App) MessageHTML(ctx context.Context, account, messageID string) (string, error) {
+// messageAsSent fetches a message from Gmail with its HTML ("" when it's plain text only).
+func (a *App) messageAsSent(ctx context.Context, account, messageID string) (model.Message, error) {
 	remote, err := a.Remote(ctx, account)
 	if err != nil {
-		return "", err
+		return model.Message{}, err
 	}
-	return remote.MessageHTML(ctx, messageID)
+	return remote.MessageAsSent(ctx, messageID)
 }
 
-// withHTML is msg with its HTML from Gmail, to reply or forward with its
-// formatting; when that fails, msg as it is (its text is quoted).
-func (a *App) withHTML(ctx context.Context, account string, msg model.Message) model.Message {
-	msg.HTML, _ = a.MessageHTML(ctx, account, msg.ID)
-	return msg
+// Original is msg as sent, to reply to or forward with its formatting: its
+// HTML from Gmail, and the pictures it shows inline saved into dir. When
+// Gmail can't be reached, msg as it is: its text is quoted.
+func (a *App) Original(ctx context.Context, account string, msg model.Message, dir string) (model.Message, []compose.Inline) {
+	sent, err := a.messageAsSent(ctx, account, msg.ID)
+	if err != nil {
+		return msg, nil
+	}
+	msg.HTML, msg.Attachments = sent.HTML, sent.Attachments
+	var inline []compose.Inline
+	for _, i := range msg.InlineImages() {
+		att := msg.Attachments[i]
+		paths, err := a.Download(ctx, account, []model.AttachmentRef{{MessageID: msg.ID, Index: i, Attachment: att}}, dir)
+		if err == nil { // else that picture is missing
+			inline = append(inline, compose.Inline{ContentID: att.ContentID, Path: paths[0]})
+		}
+	}
+	return msg, inline
 }
 
 // ViewHTML fetches a message's HTML from Gmail and writes it as a private
 // page, with scripts blocked, for the browser; it returns the page's path.
 func (a *App) ViewHTML(ctx context.Context, account, messageID string) (string, error) {
-	html, err := a.MessageHTML(ctx, account, messageID)
+	sent, err := a.messageAsSent(ctx, account, messageID)
 	if err != nil {
 		return "", err
 	}
+	html := sent.HTML
 	if html == "" {
 		return "", errors.New("this message is plain text: it reads the same here")
 	}
@@ -71,18 +87,22 @@ func (a *App) ViewHTML(ctx context.Context, account, messageID string) (string, 
 
 // forwardFiles downloads a message's attachments to send along with a
 // forward, each forward in its own folder.
-func (a *App) forwardFiles(ctx context.Context, account string, t model.Thread) ([]string, error) {
+func (a *App) forwardFiles(ctx context.Context, account string, msg model.Message, dir string) ([]string, error) {
 	var refs []model.AttachmentRef
-	for _, r := range t.Attachments() {
-		if r.MessageID == t.Latest().ID {
-			refs = append(refs, r)
+	for i, att := range msg.Attachments {
+		if !slices.Contains(msg.InlineImages(), i) { // those go inline
+			refs = append(refs, model.AttachmentRef{MessageID: msg.ID, Index: i, Attachment: att})
 		}
 	}
 	if len(refs) == 0 {
 		return nil, nil
 	}
-	dir := filepath.Join(a.Paths.OpenDir(), "forward-"+a.Now().Format("20060102-150405.000"))
 	return a.Download(ctx, account, refs, dir)
+}
+
+// composeDir is a new folder for the files of a reply or forward.
+func (a *App) composeDir(prefix string) string {
+	return filepath.Join(a.Paths.OpenDir(), prefix+a.Now().Format("20060102-150405.000"))
 }
 
 func newAttachmentsCmd(app *App) *cobra.Command {

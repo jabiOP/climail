@@ -521,3 +521,50 @@ func TestFromDraft_KeepsTheQuotedFormatting(t *testing.T) {
 		t.Errorf("continued draft HTML:\n%s", html)
 	}
 }
+
+func TestReply_SendsTheOriginalsPicturesInline(t *testing.T) {
+	logo := filepath.Join(t.TempDir(), "logo.png")
+	os.WriteFile(logo, []byte("png data"), 0o600)
+	orig := model.Message{From: alice, Subject: "Plan", Body: "Hi\n", HTML: `Hi<img src="cid:ii_1">`, Date: now.Add(-time.Hour)}
+	d := reply(thread(orig), me, false, now)
+	d.Quoted.Inline = []compose.Inline{{ContentID: "ii_1", Path: logo}}
+
+	raw, err := d.BuildDraft(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	msg, _ := mail.ReadMessage(strings.NewReader(string(raw)))
+	media, params, _ := mime.ParseMediaType(msg.Header.Get("Content-Type"))
+	if media != "multipart/related" {
+		t.Fatalf("Content-Type %q", msg.Header.Get("Content-Type"))
+	}
+	r := multipart.NewReader(msg.Body, params["boundary"])
+	r.NextPart() // the text and HTML
+	img, err := r.NextPart()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img.Header.Get("Content-ID") != "<ii_1>" || !strings.HasPrefix(img.Header.Get("Content-Disposition"), "inline") ||
+		!strings.HasPrefix(img.Header.Get("Content-Type"), "image/png") {
+		t.Errorf("picture headers %v", img.Header)
+	}
+	if !strings.Contains(htmlPart(t, raw), `<img src="cid:ii_1">`) {
+		t.Errorf("HTML:\n%s", htmlPart(t, raw))
+	}
+
+	// Continued, the picture stays inline: it isn't an attachment.
+	saved := model.Message{ID: "d1", Body: d.Body, HTML: htmlPart(t, raw), Labels: []string{model.Draft},
+		Attachments: []model.Attachment{{Filename: "logo.png", ContentID: "ii_1"}}}
+	again := compose.FromDraft(saved, me, []string{logo})
+	if len(again.Attach) != 0 || len(again.Quoted.Inline) != 1 || again.Quoted.Inline[0] != (compose.Inline{ContentID: "ii_1", Path: logo}) {
+		t.Errorf("continued: attach %v, inline %v", again.Attach, again.Quoted.Inline)
+	}
+
+	// The quote edited, the pictures aren't sent.
+	edited, _ := compose.Parse(strings.Replace(d.Text(), "> Hi\n", "> Hello\n", 1), d)
+	raw, _ = edited.BuildDraft(now)
+	if strings.Contains(string(raw), "ii_1") {
+		t.Errorf("edited quote still sends the picture:\n%s", raw)
+	}
+}
