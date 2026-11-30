@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -170,4 +171,33 @@ func TestMouse_ClicksOnTheFrameAndStatusBarDoNothing(t *testing.T) {
 	if m := f.model(); m.cursor != 0 || m.focus != paneList {
 		t.Errorf("cursor %d, focus %v: want 0, the list", m.cursor, m.focus)
 	}
+}
+
+func TestMouse_BackAfterTheEditor(t *testing.T) {
+	f := newMouseFixture(t, 100, 24)
+	f.keys("c")
+
+	_, cmd := f.model().Update(editedMsg{})
+
+	if !emits(cmd, fmt.Sprintf("%T", tea.EnableMouseCellMotion())) {
+		t.Error("mouse not enabled again after the editor")
+	}
+}
+
+// emits reports whether cmd, or a command it batches, sends a message of type want.
+func emits(cmd tea.Cmd, want string) bool {
+	if cmd == nil {
+		return false
+	}
+	switch msg := cmd().(type) {
+	case tea.BatchMsg:
+		for _, c := range msg {
+			if emits(c, want) {
+				return true
+			}
+		}
+	default:
+		return fmt.Sprintf("%T", msg) == want
+	}
+	return false
 }

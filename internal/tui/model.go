@@ -475,7 +475,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return next, cmd
 	case editedMsg:
-		return m.edited(msg)
+		next, cmd := m.edited(msg)
+		if m.deps.Mouse { // Bubble Tea turns the mouse off for the editor and doesn't turn it back on
+			cmd = tea.Batch(cmd, tea.EnableMouseCellMotion)
+		}
+		return next, cmd
 	case sentMsg:
 		switch {
 		case msg.err != nil && msg.saving:
