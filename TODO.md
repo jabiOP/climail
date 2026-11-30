@@ -55,9 +55,8 @@ Last updated: 2026-11-29
   conversation, forward with attachments, drafts saved and continued in climail then sent, drafts started on the web
   continued, undo send with and without the daemon, replies and forwards keeping the original's formatting, formatted
   mail as it looks in Gmail, a Gmail signature in new mail and replies, `V` on a newsletter and on a message with
-  inline images, framed panes and account colors on a light terminal, the mouse in iTerm2 and macOS Terminal):
-  a signature's logo as it looks when sent; macOS asking before opening a risky attachment (e.g. a `.terminal` file)
-  with `A` (saved files do carry the quarantine mark)
+  inline images, framed panes and account colors on a light terminal, the mouse in iTerm2 and macOS Terminal, macOS
+  blocking a risky attachment (a `.command` file) opened with `A`): a signature's logo as it looks when sent
 
 ## Later
 
