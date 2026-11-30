@@ -568,3 +568,60 @@ func TestReply_SendsTheOriginalsPicturesInline(t *testing.T) {
 		t.Errorf("edited quote still sends the picture:\n%s", raw)
 	}
 }
+
+const gmailSig = `<div dir="ltr"><font color="#888">Alice Smith</font><br><img src="https://x/logo.png"></div>`
+
+func TestWithGmailSignature_SentWithItsFormatting(t *testing.T) {
+	d := compose.WithGmailSignature(compose.Draft{Account: me, To: "bob@x.com", Body: "\n"}, gmailSig)
+	if !strings.Contains(d.Body, "-- \nAlice Smith\n") {
+		t.Fatalf("body %q", d.Body)
+	}
+
+	edited, _ := compose.Parse(strings.Replace(d.Text(), "\n\n\n-- ", "\n\nHello\n\n-- ", 1), d)
+	raw, err := edited.Build(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	html := htmlPart(t, raw)
+	for _, want := range []string{"Hello", `<div dir="ltr" class="gmail_signature">` + gmailSig + "</div>"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("HTML lacks %q:\n%s", want, html)
+		}
+	}
+	if strings.Count(html, "Alice Smith") != 1 {
+		t.Errorf("signature twice:\n%s", html)
+	}
+
+	// Changed in the editor, it's sent as changed.
+	changed, _ := compose.Parse(strings.Replace(d.Text(), "Alice Smith", "Alice S.", 1), d)
+	raw, _ = changed.Build(now)
+	if html := htmlPart(t, raw); strings.Contains(html, "logo.png") || !strings.Contains(html, "Alice S.") {
+		t.Errorf("changed signature:\n%s", html)
+	}
+}
+
+func TestReplyWithGmailSignature_ContinuedKeepsBoth(t *testing.T) {
+	orig := model.Message{From: alice, Subject: "Plan", Body: "Hi there\n", HTML: "<i>Hi</i> there", Date: now.Add(-time.Hour)}
+	d := compose.WithGmailSignature(reply(thread(orig), me, false, now), gmailSig)
+	d.Body = "Half written\n" + d.Body
+	raw, err := d.BuildDraft(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if html := htmlPart(t, raw); !strings.Contains(html, "gmail_signature\">"+gmailSig) || !strings.Contains(html, "<i>Hi</i> there") {
+		t.Fatalf("HTML:\n%s", html)
+	}
+	saved := model.Message{ID: "d1", Body: d.Body, HTML: htmlPart(t, raw), Labels: []string{model.Draft}}
+
+	if body, lossy := compose.DraftBody(saved); body != d.Body || lossy {
+		t.Errorf("DraftBody = %q, lossy %v", body, lossy)
+	}
+	again, err := compose.FromDraft(saved, me, nil).BuildDraft(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if html := htmlPart(t, again); html != htmlPart(t, raw) {
+		t.Errorf("continued draft HTML:\n%s\nwant:\n%s", html, htmlPart(t, raw))
+	}
+}

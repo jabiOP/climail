@@ -39,6 +39,10 @@ type Draft struct {
 	// original formatting while its text in Body is left as it was.
 	Quoted Quoted
 
+	// Signature is the sender's Gmail signature, sent with its own
+	// formatting while its text in Body is left as it was.
+	Signature Signature
+
 	// From is the address it goes from when not the account's own: another
 	// of its "Send mail as" addresses. In a parsed draft, From as typed: an
 	// account or an address, which the service resolves.
@@ -51,6 +55,12 @@ type Draft struct {
 type Quoted struct {
 	Text, HTML string
 	Inline     []Inline // the pictures its HTML shows, sent with it
+}
+
+// Signature is a Gmail signature: Text, the Markdown in the body under
+// "-- ", and its HTML as set in Gmail.
+type Signature struct {
+	Text, HTML string
 }
 
 // Inline is a picture an HTML part shows ("cid:" ContentID), from a file.
@@ -146,11 +156,23 @@ func WithSignature(d Draft, sig string) Draft {
 	return d
 }
 
+// WithGmailSignature adds a signature set in Gmail (HTML), as Markdown
+// (see WithSignature); sent, it keeps its own formatting unless changed.
+func WithGmailSignature(d Draft, html string) Draft {
+	md, _ := MarkdownFromHTML(html)
+	if md = strings.TrimSpace(md); md == "" {
+		return d
+	}
+	d = WithSignature(d, md)
+	d.Signature = Signature{Text: md, HTML: html}
+	return d
+}
+
 // FromDraft continues a draft saved in Gmail, its formatting as Markdown
 // (see DraftBody). attach are its attachments, downloaded.
 func FromDraft(m model.Message, account string, attach []string) Draft {
 	body, _ := DraftBody(m)
-	q, _ := quotedIn(m)
+	sig, q, _ := formattedIn(m)
 	var files []string
 	for i, path := range attach { // the pictures the quote shows stay inline
 		if i < len(m.Attachments) && m.Attachments[i].ContentID != "" && strings.Contains(q.HTML, "cid:"+m.Attachments[i].ContentID) {
@@ -160,7 +182,7 @@ func FromDraft(m model.Message, account string, attach []string) Draft {
 		}
 	}
 	d := Draft{Account: account, To: addresses(m.To), Cc: addresses(m.Cc), Bcc: addresses(m.Bcc), Subject: m.Subject,
-		Body: body, Attach: files, DraftID: m.ID, InReplyTo: m.InReplyTo, References: m.References, Quoted: q}
+		Body: body, Attach: files, DraftID: m.ID, InReplyTo: m.InReplyTo, References: m.References, Quoted: q, Signature: sig}
 	if m.From.Email != "" && !strings.EqualFold(m.From.Email, account) { // written to go from another of its addresses
 		d.From = m.From.Email
 	}
@@ -229,7 +251,7 @@ func (d Draft) Text() string {
 // stays in its account.
 func Parse(text string, base Draft) (Draft, error) {
 	d := Draft{Account: base.Account, ThreadID: base.ThreadID, InReplyTo: base.InReplyTo, References: base.References,
-		DraftID: base.DraftID, Quoted: base.Quoted}
+		DraftID: base.DraftID, Quoted: base.Quoted, Signature: base.Signature}
 	head, body, _ := strings.Cut(strings.ReplaceAll(text, "\r\n", "\n"), "\n\n")
 	for _, line := range strings.Split(head, "\n") {
 		if strings.TrimSpace(line) == "" {

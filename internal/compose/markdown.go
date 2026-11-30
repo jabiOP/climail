@@ -147,35 +147,81 @@ func originalHTML(m model.Message) string {
 	return styles.String() + m.HTML[start:end]
 }
 
-// html is the draft's HTML part: its Markdown rendered, and the original it
-// quotes or forwards with its own formatting, unless that text was edited
-// (quoted says which).
-func (d Draft) html() (html string, quoted bool, err error) {
-	if own, ok := strings.CutSuffix(trimLines(d.Body), trimLines(d.Quoted.Text)); ok && d.Quoted.HTML != "" {
-		h, err := HTML(own)
-		return strings.TrimSuffix(h, "\n") + quoteStart + strings.TrimPrefix(d.Quoted.HTML, strings.TrimPrefix(quoteStart, "<br>")) + "\n", true, err
-	}
-	html, err = HTML(d.Body)
-	return html, false, err
-}
+// sigStart begins a signature in a mail's HTML (Gmail's markup for it).
+const sigStart = `<br><span class="gmail_signature_prefix">-- </span><br><div dir="ltr" class="gmail_signature">`
 
-// quotedIn finds the original a draft climail saved quotes, with its
-// formatting, so it's sent the same when the draft is continued.
-func quotedIn(m model.Message) (Quoted, bool) {
-	page, body := strings.ReplaceAll(m.HTML, "\r\n", "\n"), strings.ReplaceAll(m.Body, "\r\n", "\n")
-	i := strings.Index(page, quoteStart)
-	if i < 0 {
-		return Quoted{}, false
+// html is the draft's HTML part: its Markdown rendered, with the signature
+// and the original it quotes or forwards in their own formatting, each
+// unless its text was edited (quoted says whether the original is in).
+func (d Draft) html() (html string, quoted bool, err error) {
+	text, sig := trimLines(d.Body), ""
+	if d.Quoted.HTML != "" {
+		text, quoted = cutBlock(text, d.Quoted.Text)
 	}
-	own, q := page[:i], Quoted{HTML: strings.TrimSuffix(page[i+len("<br>"):], "\n")}
-	lines := strings.SplitAfter(body, "\n")
-	for k := len(lines); k >= 0; k-- {
-		if h, err := HTML(trimLines(strings.Join(lines[:k], ""))); err == nil && strings.TrimSuffix(h, "\n") == own {
-			q.Text = strings.Join(lines[k:], "")
-			return q, true
+	if d.Signature.HTML != "" {
+		var signed bool
+		if text, signed = cutBlock(text, "-- \n"+d.Signature.Text); signed {
+			sig = sigStart + d.Signature.HTML + "</div>"
 		}
 	}
-	return Quoted{}, false
+	if !quoted && sig == "" {
+		html, err = HTML(d.Body)
+		return html, false, err
+	}
+	h, err := HTML(text)
+	html = strings.TrimSuffix(h, "\n") + sig
+	if quoted {
+		html += quoteStart + strings.TrimPrefix(d.Quoted.HTML, strings.TrimPrefix(quoteStart, "<br>"))
+	}
+	return html + "\n", quoted, err
+}
+
+// cutBlock cuts block (whole lines) off the end of text, if it's there as it was written.
+func cutBlock(text, block string) (string, bool) {
+	own, ok := strings.CutSuffix(text, trimLines(block))
+	if !ok || own != "" && !strings.HasSuffix(own, "\n") {
+		return text, false
+	}
+	return trimLines(own), true
+}
+
+// formattedIn finds the signature and the original a draft climail saved
+// sends in their own formatting, so they're sent the same when it's continued.
+func formattedIn(m model.Message) (sig Signature, q Quoted, ok bool) {
+	page, body := strings.ReplaceAll(m.HTML, "\r\n", "\n"), strings.ReplaceAll(m.Body, "\r\n", "\n")
+	if i := strings.Index(page, quoteStart); i >= 0 {
+		page, q.HTML = page[:i], strings.TrimSuffix(page[i+len("<br>"):], "\n")
+	}
+	if i := strings.Index(page, sigStart); i >= 0 {
+		page, sig.HTML = page[:i], strings.TrimSuffix(page[i+len(sigStart):], "</div>")
+		md, _ := MarkdownFromHTML(sig.HTML)
+		sig.Text = strings.TrimSpace(md)
+	}
+	if q.HTML == "" && sig.HTML == "" {
+		return Signature{}, Quoted{}, false
+	}
+	page = strings.TrimSuffix(page, "\n")
+	lines := strings.SplitAfter(body, "\n")
+	for k := len(lines); k >= 0; k-- {
+		if h, err := HTML(trimLines(strings.Join(lines[:k], ""))); err != nil || strings.TrimSuffix(h, "\n") != page {
+			continue
+		}
+		rest := strings.TrimLeft(strings.Join(lines[k:], ""), "\n")
+		if sig.HTML != "" {
+			block := trimLines("-- \n" + sig.Text)
+			n := strings.Count(block, "\n") + 1
+			sigLines := strings.SplitAfter(rest, "\n")
+			if len(sigLines) < n || trimLines(strings.Join(sigLines[:n], "")) != block {
+				return Signature{}, Quoted{}, false
+			}
+			rest = strings.Join(sigLines[n:], "")
+		}
+		if q.HTML != "" {
+			q.Text = rest
+		}
+		return sig, q, true
+	}
+	return Signature{}, Quoted{}, false
 }
 
 // trimLines drops the spaces editors strip at line ends, and the blank lines at the end.
