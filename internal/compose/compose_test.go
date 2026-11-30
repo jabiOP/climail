@@ -666,3 +666,22 @@ func TestForward_AllTheConversation(t *testing.T) {
 		t.Errorf("HTML:\n%s", html)
 	}
 }
+
+func TestReply_PlainOriginalsLinksStayLinks(t *testing.T) {
+	orig := model.Message{From: alice, Subject: "Plan", Body: "See https://x.com/a?b=1&c=2. Or (http://y.org/p).\n", Date: now.Add(-time.Hour)}
+	d := reply(thread(orig), me, false, now)
+	d.To = "alice@x.com"
+
+	raw, err := d.Build(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	html := htmlPart(t, raw)
+	for _, want := range []string{`<a href="https://x.com/a?b=1&amp;c=2">https://x.com/a?b=1&amp;c=2</a>.`,
+		`(<a href="http://y.org/p">http://y.org/p</a>).`} {
+		if !strings.Contains(html, want) {
+			t.Errorf("HTML lacks %q:\n%s", want, html)
+		}
+	}
+}
