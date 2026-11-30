@@ -995,7 +995,7 @@ func TestForward_FetchesAttachmentsIntoDraft(t *testing.T) {
 	d := &downloads{}
 	f := newFixtureWith(t, 100, 24, d.deps())
 
-	f.keys("f")
+	f.keys("F")
 
 	c := f.model().composing
 	if c == nil || len(c.base.Attach) != 1 || !strings.HasPrefix(c.base.Attach[0], "/open/forward-") {
@@ -1008,7 +1008,7 @@ func TestForward_FetchesAttachmentsIntoDraft(t *testing.T) {
 }
 
 func TestReplyAndForward_QuoteTheOriginalsHTML(t *testing.T) {
-	for _, k := range []string{"r", "f"} {
+	for _, k := range []string{"r", "F"} {
 		var asked []string
 		f := newFixtureWith(t, 100, 24, Deps{Original: func(_ context.Context, account string, msg model.Message, _ string) (model.Message, []compose.Inline) {
 			asked = append(asked, account+" "+msg.ID)
@@ -1038,7 +1038,7 @@ func TestForwardAll_TheWholeConversation(t *testing.T) {
 	f := newFixtureWith(t, 100, 24, deps)
 	th, _ := f.model().current()
 
-	f.keys("F")
+	f.keys("f")
 
 	c := f.model().composing
 	if c == nil {
@@ -1061,7 +1061,7 @@ func TestForward_PicturesShownInlineArentAttached(t *testing.T) {
 	}
 	f := newFixtureWith(t, 100, 24, deps)
 
-	f.keys("f")
+	f.keys("F")
 
 	c := f.model().composing
 	if c == nil || len(c.base.Attach) != 0 || len(c.base.Quoted.Inline) != 1 || len(d.names) != 0 {
