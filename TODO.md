@@ -52,10 +52,11 @@ Last updated: 2026-11-29
 - Manual check against real Gmail accounts (done: login, first and incremental sync, actions, sending with attachments,
   daemon on macOS, All accounts and colors, "Send mail as", `O` on mailboxes and conversations, attachment open,
   recipients by name, Read Together, first-sync progress on a fresh login, Gmail search, Bcc, reply in the right
-  conversation, forward with attachments, drafts saved and continued in climail then sent, undo send with the daemon):
+  conversation, forward with attachments, drafts saved and continued in climail then sent, undo send with the daemon, replies and forwards keeping the
+  original's formatting, `V` on a message with inline images):
   continuing a draft started on the web, formatted mail as it looks in Gmail, a draft's compose window opening in Gmail with `O`,
   macOS asking before opening a risky attachment (e.g. a `.terminal` file) with `A`,
-  framed panes and account colors on a light terminal, undo send without the daemon, a Gmail signature in new mail and replies (and as it looks when sent), `V` on a real newsletter (and a message with inline images), the mouse (clicks and wheel, in iTerm2 and macOS Terminal), replies and forwards keeping the original's formatting
+  framed panes and account colors on a light terminal, undo send without the daemon, a Gmail signature in new mail and replies (and as it looks when sent), `V` on a real newsletter, the mouse (clicks and wheel, in iTerm2 and macOS Terminal)
 
 ## Later
 
