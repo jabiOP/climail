@@ -194,8 +194,7 @@ func formattedIn(m model.Message) (sig Signature, q Quoted, ok bool) {
 	}
 	if i := strings.Index(page, sigStart); i >= 0 {
 		page, sig.HTML = page[:i], strings.TrimSuffix(page[i+len(sigStart):], "</div>")
-		md, _ := MarkdownFromHTML(sig.HTML)
-		sig.Text = strings.TrimSpace(md)
+		sig.Text = signatureText(sig.HTML)
 	}
 	if q.HTML == "" && sig.HTML == "" {
 		return Signature{}, Quoted{}, false

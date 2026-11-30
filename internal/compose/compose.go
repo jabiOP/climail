@@ -159,13 +159,24 @@ func WithSignature(d Draft, sig string) Draft {
 // WithGmailSignature adds a signature set in Gmail (HTML), as Markdown
 // (see WithSignature); sent, it keeps its own formatting unless changed.
 func WithGmailSignature(d Draft, html string) Draft {
-	md, _ := MarkdownFromHTML(html)
-	if md = strings.TrimSpace(md); md == "" {
+	md := signatureText(html)
+	if md == "" {
 		return d
 	}
 	d = WithSignature(d, md)
 	d.Signature = Signature{Text: md, HTML: html}
 	return d
+}
+
+// signatureText is a Gmail signature as Markdown; one that's only a
+// picture is "[image]" (as Gmail writes pictures in plain text), so it's
+// there to keep or delete.
+func signatureText(html string) string {
+	md, _ := MarkdownFromHTML(html)
+	if md = strings.TrimSpace(md); md == "" && strings.Contains(strings.ToLower(html), "<img") {
+		return "[image]"
+	}
+	return md
 }
 
 // FromDraft continues a draft saved in Gmail, its formatting as Markdown
