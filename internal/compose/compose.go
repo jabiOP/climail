@@ -133,17 +133,23 @@ func Reply(t model.Thread, orig model.Message, account string, all bool, now tim
 	}
 }
 
-// Forward drafts a forward of a message. attach are its attachments,
-// downloaded, to send along.
-func Forward(orig model.Message, account string, attach []string, now time.Time) Draft {
-	header := fmt.Sprintf("---------- Forwarded message ---------\nFrom: %s\nDate: %s\nSubject: %s\nTo: %s\n",
-		orig.From, output.MessageDate(orig.Date, now), orig.Subject, addresses(orig.To))
-	if len(orig.Cc) > 0 {
-		header += "Cc: " + addresses(orig.Cc) + "\n"
+// Forward drafts a forward of messages of a conversation, oldest first:
+// one, or all of it (Gmail's "Forward all"), each under its own header.
+// attach are their attachments, downloaded, to send along.
+func Forward(origs []model.Message, account string, attach []string, now time.Time) Draft {
+	var texts, htmls []string
+	for _, orig := range origs {
+		header := fmt.Sprintf("---------- Forwarded message ---------\nFrom: %s\nDate: %s\nSubject: %s\nTo: %s\n",
+			orig.From, output.MessageDate(orig.Date, now), orig.Subject, addresses(orig.To))
+		if len(orig.Cc) > 0 {
+			header += "Cc: " + addresses(orig.Cc) + "\n"
+		}
+		text := header + "\n" + strings.TrimRight(orig.Body, "\n") + "\n"
+		texts, htmls = append(texts, text), append(htmls, quoted(text, header, "<br><br>"+originalHTML(orig)).HTML)
 	}
-	text := header + "\n" + orig.Body
-	return Draft{Account: account, Subject: prefixed("Fwd: ", orig.Subject), Attach: attach,
-		Body: "\n\n" + text, Quoted: quoted(text, header, "<br><br>"+originalHTML(orig))}
+	text := strings.Join(texts, "\n")
+	return Draft{Account: account, Subject: prefixed("Fwd: ", origs[0].Subject), Attach: attach,
+		Body: "\n\n" + text, Quoted: Quoted{Text: text, HTML: strings.Join(htmls, "<br><br>")}}
 }
 
 // WithSignature adds sig (Markdown) under the line where the message is

@@ -87,13 +87,13 @@ func TestReply_UsesReplyTo(t *testing.T) {
 func TestForward(t *testing.T) {
 	orig := model.Message{From: alice, To: []model.Address{self}, Subject: "Report", Body: "See attached.", Date: now}
 
-	d := compose.Forward(orig, me, []string{"/tmp/r.pdf"}, now)
+	d := compose.Forward([]model.Message{orig}, me, []string{"/tmp/r.pdf"}, now)
 
 	if d.Subject != "Fwd: Report" || d.To != "" || d.ThreadID != "" || len(d.Attach) != 1 {
 		t.Errorf("draft = %+v", d)
 	}
 	if !strings.Contains(d.Body, "---------- Forwarded message ---------\nFrom: Alice <alice@x.com>") ||
-		!strings.HasSuffix(d.Body, "\nSee attached.") {
+		!strings.HasSuffix(d.Body, "\nSee attached.\n") {
 		t.Errorf("body = %q", d.Body)
 	}
 }
@@ -483,7 +483,7 @@ func TestReply_QuoteEditedIsSentAsEdited(t *testing.T) {
 func TestForward_SendsTheOriginalsFormatting(t *testing.T) {
 	orig := model.Message{From: alice, To: []model.Address{self}, Subject: "Plan", Body: "Hi there\n",
 		HTML: `<div style="color:blue">Hi there</div>`, Date: now.Add(-time.Hour)}
-	d := compose.Forward(orig, me, nil, now)
+	d := compose.Forward([]model.Message{orig}, me, nil, now)
 	d.To = "bob@x.com"
 
 	raw, err := d.Build(now)
@@ -638,6 +638,31 @@ func TestWithGmailSignature_OnlyAPicture(t *testing.T) {
 		t.Fatal(err)
 	}
 	if html := htmlPart(t, raw); !strings.Contains(html, sig) || strings.Contains(html, "[image]") {
+		t.Errorf("HTML:\n%s", html)
+	}
+}
+
+func TestForward_AllTheConversation(t *testing.T) {
+	first := model.Message{From: alice, To: []model.Address{self}, Subject: "Plan", Body: "First\n", HTML: "<b>First</b>",
+		Date: now.Add(-2 * time.Hour)}
+	second := model.Message{From: bob, To: []model.Address{alice}, Subject: "Re: Plan", Body: "Second\n", Date: now.Add(-time.Hour)}
+	d := compose.Forward([]model.Message{first, second}, me, nil, now)
+	d.To = "carol@x.com"
+
+	if d.Subject != "Fwd: Plan" {
+		t.Errorf("subject %q", d.Subject)
+	}
+	if i, j := strings.Index(d.Body, "From: Alice"), strings.Index(d.Body, "From: bob@x.com"); i < 0 || j < i ||
+		strings.Count(d.Body, "---------- Forwarded message ---------") != 2 || !strings.Contains(d.Body, "First\n\n----------") {
+		t.Errorf("body:\n%s", d.Body)
+	}
+	raw, err := d.Build(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := htmlPart(t, raw)
+	if i, j := strings.Index(html, "<b>First</b>"), strings.Index(html, "Second"); i < 0 || j < i ||
+		strings.Count(html, "---------- Forwarded message ---------<br>") != 2 {
 		t.Errorf("HTML:\n%s", html)
 	}
 }
