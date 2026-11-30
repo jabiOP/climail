@@ -1057,6 +1057,19 @@ func TestSearch_EnterAsksGmail(t *testing.T) {
 	}
 }
 
+func TestSearch_EnterKeepsTheLocalMatchesNewestFirst(t *testing.T) {
+	f := newFixtureWith(t, 100, 24, Deps{Search: func(context.Context, string, string) ([]string, error) {
+		return []string{"t-old03"}, nil // older, and missing the recent local match
+	}})
+
+	f.keys("/", "invoice")
+	f.keys("enter")
+
+	if diff := f.listed(); len(diff) != 2 || diff[0] != "t-invoice" || diff[1] != "t-old03" {
+		t.Errorf("listed %v", f.listed())
+	}
+}
+
 func TestSearch_GmailUnreachableKeepsLocalMatches(t *testing.T) {
 	f := newFixtureWith(t, 100, 24, Deps{Search: func(context.Context, string, string) ([]string, error) {
 		return nil, context.DeadlineExceeded

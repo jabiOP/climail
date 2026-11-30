@@ -273,7 +273,10 @@ func (m Model) loadCmd(seq int) tea.Cmd {
 		if msg.boxes, msg.err = svc.Mailboxes(ctx, shown); msg.err != nil {
 			return msg
 		}
-		if found != nil {
+		if found != nil { // Gmail's matches added to the local ones, which stay
+			if msg.threads, msg.err = svc.Threads(ctx, shown, view, limit, 0); msg.err != nil {
+				return msg
+			}
 			for _, a := range msg.accounts {
 				if a == shown || msg.all {
 					threads, err := svc.ThreadsByID(ctx, a, found[a])
@@ -281,12 +284,14 @@ func (m Model) loadCmd(seq int) tea.Cmd {
 						msg.err = err
 						return msg
 					}
-					msg.threads = append(msg.threads, threads...)
+					for _, t := range threads {
+						if !slices.ContainsFunc(msg.threads, func(o model.Thread) bool { return o.Account == t.Account && o.ID == t.ID }) {
+							msg.threads = append(msg.threads, t)
+						}
+					}
 				}
 			}
-			if msg.all {
-				slices.SortStableFunc(msg.threads, func(a, b model.Thread) int { return b.Latest().Date.Compare(a.Latest().Date) })
-			}
+			slices.SortStableFunc(msg.threads, func(a, b model.Thread) int { return b.Latest().Date.Compare(a.Latest().Date) })
 		} else {
 			msg.threads, msg.err = svc.Threads(ctx, shown, view, limit, 0)
 		}
