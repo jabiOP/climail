@@ -40,7 +40,7 @@ Last updated: 2026-11-29
 - `climail count` (unread, for status bars) and docs/scripting.md (status bars, notifications, cleanups, fzf, jq)
 - Links: `U` opens a link in the `▶` message (from a list when there are several, by number as in the text's `[n]`); only http(s)
 - Spam: `!` reports spam (in Spam: not spam), `climail spam`; undoable like the other actions
-- `V` views the `▶` message in the browser as sent: its HTML fetched from Gmail, written privately with scripts blocked
+- `V` views the `▶` message in the browser as sent: its HTML fetched from Gmail, written privately with scripts blocked, pictures pasted in embedded in the page
 - Signatures: new mail, replies and forwards (TUI and CLI) come with the one set in Gmail for the address they go from, as Markdown
 - Replies and forwards (TUI and CLI) send the original with its formatting (its HTML fetched from Gmail, in Gmail's quote block, pictures shown inline sent along inline, even ones sent without a file name), unless its quoted text was edited; offline, its text
 - Undo send: the TUI holds mail `send_delay` (5s) after `y`; `u` takes it back to the editor (a continued draft goes back to Drafts); the CLI sends at once

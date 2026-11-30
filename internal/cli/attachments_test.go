@@ -1,6 +1,8 @@
 package cli_test
 
 import (
+	"context"
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,6 +38,24 @@ func TestForwardAndReply_SendTheOriginalsPicturesInline(t *testing.T) {
 		if want := cmd == "forward"; strings.Contains(raw, "attachment; filename=report.pdf") != want {
 			t.Errorf("%s: report.pdf attached: want %v", cmd, want)
 		}
+	}
+}
+
+func TestViewHTML_ShowsInlinePictures(t *testing.T) {
+	h := newHarness(t, work)
+	m := withFiles(msg("a1", "a", "Report", 30, "INBOX"), "logo.png")
+	m.Attachments[0].ContentID, m.Attachments[0].MimeType, m.HTML = "ii_1", "image/png", `<p>See <img src="cid:ii_1"></p>`
+	h.gmail[work].Deliver(m)
+
+	path, err := h.app.ViewHTML(context.Background(), work, "a1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	page, _ := os.ReadFile(path)
+	want := `<img src="data:image/png;base64,` + base64.StdEncoding.EncodeToString([]byte("contents of logo.png")) + `">`
+	if !strings.Contains(string(page), want) {
+		t.Errorf("page:\n%s", page)
 	}
 }
 
