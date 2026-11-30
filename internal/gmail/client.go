@@ -308,15 +308,17 @@ func (c *Client) AttachmentData(ctx context.Context, messageID string, index int
 	return decodeBase64(a.Data)
 }
 
-// MessageHTML fetches a message's HTML body ("" when it's plain text only).
-// The cache keeps only the text, so viewing the mail as sent asks Gmail.
-func (c *Client) MessageHTML(ctx context.Context, messageID string) (string, error) {
+// MessageAsSent fetches a message with its HTML body ("" when it's plain
+// text only). The cache keeps only the text, so viewing the mail as sent,
+// or quoting it with its formatting, asks Gmail.
+func (c *Client) MessageAsSent(ctx context.Context, messageID string) (model.Message, error) {
 	m, err := do(c, ctx, c.svc.Users.Messages.Get("me", messageID).Format("full").Context(ctx).Do)
 	if err != nil {
-		return "", mapErr(err)
+		return model.Message{}, mapErr(err)
 	}
-	_, html, _ := body(m.Payload)
-	return html, nil
+	out := FromAPI(c.account, m)
+	_, out.HTML, _ = body(m.Payload)
+	return out, nil
 }
 
 // do makes a Gmail call in its turn, retrying it while Gmail says too many requests.

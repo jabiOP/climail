@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/jabiOP/climail/internal/compose"
 	"github.com/jabiOP/climail/internal/model"
@@ -41,7 +42,7 @@ func TestReply_ToSenderQuoted(t *testing.T) {
 	want := compose.Draft{Account: me, To: "Alice <alice@x.com>", Subject: "Re: Plan", ThreadID: "t1",
 		InReplyTo: "<a@x>", References: "<z@x> <a@x>",
 		Body: "\n\nOn Fri 20 Nov 14:00, Alice <alice@x.com> wrote:\n> Line one\n>> older\n"}
-	if diff := cmp.Diff(want, d); diff != "" {
+	if diff := cmp.Diff(want, d, cmpopts.IgnoreFields(compose.Draft{}, "Quoted")); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
 	}
 }
@@ -401,5 +402,169 @@ func TestWithSignature_SentAsItsOwnLines(t *testing.T) {
 	}
 	if !strings.Contains(html, "<p>--<br>") || !strings.Contains(html, "Alice Smith<br>") {
 		t.Errorf("HTML = %q", html)
+	}
+}
+
+// htmlPart is the text/html part of a built mail ("" if none).
+func htmlPart(t *testing.T, raw []byte) string {
+	t.Helper()
+	msg, err := mail.ReadMessage(strings.NewReader(string(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var walk func(ctype string, body io.Reader) string
+	walk = func(ctype string, body io.Reader) string {
+		media, params, _ := mime.ParseMediaType(ctype)
+		if media == "text/html" {
+			data, _ := io.ReadAll(body)
+			return string(data)
+		}
+		if !strings.HasPrefix(media, "multipart/") {
+			return ""
+		}
+		r := multipart.NewReader(body, params["boundary"])
+		for {
+			p, err := r.NextPart()
+			if err != nil {
+				return ""
+			}
+			if h := walk(p.Header.Get("Content-Type"), p); h != "" {
+				return h
+			}
+		}
+	}
+	return walk(msg.Header.Get("Content-Type"), msg.Body)
+}
+
+func TestReply_SendsTheOriginalsFormatting(t *testing.T) {
+	orig := model.Message{From: alice, To: []model.Address{self}, Subject: "Plan", Body: "Hi there\n-- \nAlice\n",
+		HTML: `<html><head><style>.x{color:red}</style></head><body><div class="x"><b>Hi</b> there</div><img src="https://x/sig.png"></body></html>`,
+		Date: now.Add(-time.Hour)}
+	d := reply(thread(orig), me, false, now)
+	d.To = "alice@x.com"
+
+	edited, err := compose.Parse(strings.Replace(d.Text(), "\n\n\nOn ", "\n\nSounds good\n\nOn ", 1), d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := edited.Build(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	html := htmlPart(t, raw)
+	for _, want := range []string{"Sounds good", `<div class="gmail_quote">`, "Alice &lt;alice@x.com&gt; wrote:",
+		`<style>.x{color:red}</style>`, `<div class="x"><b>Hi</b> there</div><img src="https://x/sig.png">`} {
+		if !strings.Contains(html, want) {
+			t.Errorf("HTML lacks %q:\n%s", want, html)
+		}
+	}
+	if strings.Contains(html, "&gt; Hi there") || strings.Contains(html, "<body") {
+		t.Errorf("HTML has the quoted text or a nested document:\n%s", html)
+	}
+}
+
+func TestReply_QuoteEditedIsSentAsEdited(t *testing.T) {
+	orig := model.Message{From: alice, Subject: "Plan", Body: "Keep this\nDrop this\n", HTML: "<b>Keep this</b><br>Drop this",
+		Date: now.Add(-time.Hour)}
+	d := reply(thread(orig), me, false, now)
+
+	edited, _ := compose.Parse(strings.Replace(d.Text(), "> Drop this\n", "", 1), d)
+	raw, err := edited.Build(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if html := htmlPart(t, raw); strings.Contains(html, "Drop this") || strings.Contains(html, "<b>Keep this</b>") {
+		t.Errorf("HTML:\n%s", html)
+	}
+}
+
+func TestForward_SendsTheOriginalsFormatting(t *testing.T) {
+	orig := model.Message{From: alice, To: []model.Address{self}, Subject: "Plan", Body: "Hi there\n",
+		HTML: `<div style="color:blue">Hi there</div>`, Date: now.Add(-time.Hour)}
+	d := compose.Forward(orig, me, nil, now)
+	d.To = "bob@x.com"
+
+	raw, err := d.Build(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	html := htmlPart(t, raw)
+	for _, want := range []string{"---------- Forwarded message ---------<br>", "From: Alice &lt;alice@x.com&gt;<br>",
+		`<div style="color:blue">Hi there</div>`} {
+		if !strings.Contains(html, want) {
+			t.Errorf("HTML lacks %q:\n%s", want, html)
+		}
+	}
+}
+
+func TestFromDraft_KeepsTheQuotedFormatting(t *testing.T) {
+	orig := model.Message{From: alice, Subject: "Plan", Body: "Hi there\n", HTML: "<i>Hi</i> there", Date: now.Add(-time.Hour)}
+	d := reply(thread(orig), me, false, now)
+	d.Body = "Half written\n" + d.Body
+	raw, err := d.BuildDraft(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := model.Message{ID: "d1", Body: d.Body, HTML: htmlPart(t, raw), Labels: []string{model.Draft}}
+
+	if body, lossy := compose.DraftBody(saved); body != d.Body || lossy {
+		t.Errorf("DraftBody = %q, lossy %v", body, lossy)
+	}
+	again, err := compose.FromDraft(saved, me, nil).BuildDraft(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if html := htmlPart(t, again); !strings.Contains(html, "<i>Hi</i> there") || strings.Count(html, "gmail_quote\">") != 1 {
+		t.Errorf("continued draft HTML:\n%s", html)
+	}
+}
+
+func TestReply_SendsTheOriginalsPicturesInline(t *testing.T) {
+	logo := filepath.Join(t.TempDir(), "logo.png")
+	os.WriteFile(logo, []byte("png data"), 0o600)
+	orig := model.Message{From: alice, Subject: "Plan", Body: "Hi\n", HTML: `Hi<img src="cid:ii_1">`, Date: now.Add(-time.Hour)}
+	d := reply(thread(orig), me, false, now)
+	d.Quoted.Inline = []compose.Inline{{ContentID: "ii_1", Path: logo}}
+
+	raw, err := d.BuildDraft(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	msg, _ := mail.ReadMessage(strings.NewReader(string(raw)))
+	media, params, _ := mime.ParseMediaType(msg.Header.Get("Content-Type"))
+	if media != "multipart/related" {
+		t.Fatalf("Content-Type %q", msg.Header.Get("Content-Type"))
+	}
+	r := multipart.NewReader(msg.Body, params["boundary"])
+	r.NextPart() // the text and HTML
+	img, err := r.NextPart()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img.Header.Get("Content-ID") != "<ii_1>" || !strings.HasPrefix(img.Header.Get("Content-Disposition"), "inline") ||
+		!strings.HasPrefix(img.Header.Get("Content-Type"), "image/png") {
+		t.Errorf("picture headers %v", img.Header)
+	}
+	if !strings.Contains(htmlPart(t, raw), `<img src="cid:ii_1">`) {
+		t.Errorf("HTML:\n%s", htmlPart(t, raw))
+	}
+
+	// Continued, the picture stays inline: it isn't an attachment.
+	saved := model.Message{ID: "d1", Body: d.Body, HTML: htmlPart(t, raw), Labels: []string{model.Draft},
+		Attachments: []model.Attachment{{Filename: "logo.png", ContentID: "ii_1"}}}
+	again := compose.FromDraft(saved, me, []string{logo})
+	if len(again.Attach) != 0 || len(again.Quoted.Inline) != 1 || again.Quoted.Inline[0] != (compose.Inline{ContentID: "ii_1", Path: logo}) {
+		t.Errorf("continued: attach %v, inline %v", again.Attach, again.Quoted.Inline)
+	}
+
+	// The quote edited, the pictures aren't sent.
+	edited, _ := compose.Parse(strings.Replace(d.Text(), "> Hi\n", "> Hello\n", 1), d)
+	raw, _ = edited.BuildDraft(now)
+	if strings.Contains(string(raw), "ii_1") {
+		t.Errorf("edited quote still sends the picture:\n%s", raw)
 	}
 }

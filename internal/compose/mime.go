@@ -87,7 +87,7 @@ func (d Draft) build(now time.Time) ([]byte, error) {
 	}
 	part.Write(content)
 	for _, path := range d.Attach {
-		if err := attach(w, expandHome(path)); err != nil {
+		if err := attach(w, expandHome(path), ""); err != nil {
 			return nil, err
 		}
 	}
@@ -109,7 +109,7 @@ func (d Draft) text() (ctype string, content []byte, err error) {
 	if err != nil || !d.formatted() {
 		return "text/plain; charset=utf-8", []byte(plain), err
 	}
-	html, err := HTML(d.Body)
+	html, quoted, err := d.html()
 	if err != nil {
 		return "", nil, err
 	}
@@ -130,7 +130,31 @@ func (d Draft) text() (ctype string, content []byte, err error) {
 	if err := w.Close(); err != nil {
 		return "", nil, err
 	}
-	return "multipart/alternative; boundary=" + w.Boundary(), b.Bytes(), nil
+	ctype = "multipart/alternative; boundary=" + w.Boundary()
+	if !quoted || len(d.Quoted.Inline) == 0 {
+		return ctype, b.Bytes(), nil
+	}
+	return related(ctype, b.Bytes(), d.Quoted.Inline)
+}
+
+// related puts the pictures an HTML part shows with it (multipart/related).
+func related(ctype string, content []byte, inline []Inline) (string, []byte, error) {
+	var b bytes.Buffer
+	w := multipart.NewWriter(&b)
+	part, err := w.CreatePart(textproto.MIMEHeader{"Content-Type": {ctype}})
+	if err != nil {
+		return "", nil, err
+	}
+	part.Write(content)
+	for _, in := range inline {
+		if err := attach(w, in.Path, in.ContentID); err != nil {
+			return "", nil, err
+		}
+	}
+	if err := w.Close(); err != nil {
+		return "", nil, err
+	}
+	return `multipart/related; type="multipart/alternative"; boundary=` + w.Boundary(), b.Bytes(), nil
 }
 
 func qp(s string) (string, error) {
@@ -143,7 +167,8 @@ func qp(s string) (string, error) {
 	return b.String(), err
 }
 
-func attach(w *multipart.Writer, path string) error {
+// attach adds a file: an attachment, or with a contentID, a picture shown inline.
+func attach(w *multipart.Writer, path, contentID string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("attach %s: %w", path, err)
@@ -154,11 +179,16 @@ func attach(w *multipart.Writer, path string) error {
 		ctype, params = "application/octet-stream", map[string]string{}
 	}
 	params["name"] = name
-	part, err := w.CreatePart(textproto.MIMEHeader{
+	h := textproto.MIMEHeader{
 		"Content-Type":              {mime.FormatMediaType(ctype, params)},
 		"Content-Disposition":       {mime.FormatMediaType("attachment", map[string]string{"filename": name})},
 		"Content-Transfer-Encoding": {"base64"},
-	})
+	}
+	if contentID != "" {
+		h.Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": name}))
+		h.Set("Content-ID", "<"+contentID+">")
+	}
+	part, err := w.CreatePart(h)
 	if err != nil {
 		return err
 	}

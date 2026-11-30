@@ -158,6 +158,7 @@ func tuiDeps(app *App, svc *service.Service) tui.Deps {
 		Editor:            compose.EditorCmd,
 		Download:          app.Download,
 		ViewHTML:          app.ViewHTML,
+		Original:          app.Original,
 		DownloadDir:       app.Config.DownloadDir,
 		OpenDir:           app.Paths.OpenDir(),
 		Search:            app.Search,

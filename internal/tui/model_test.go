@@ -1007,6 +1007,55 @@ func TestForward_FetchesAttachmentsIntoDraft(t *testing.T) {
 	}
 }
 
+func TestReplyAndForward_QuoteTheOriginalsHTML(t *testing.T) {
+	for _, k := range []string{"r", "f"} {
+		var asked []string
+		f := newFixtureWith(t, 100, 24, Deps{Original: func(_ context.Context, account string, msg model.Message, _ string) (model.Message, []compose.Inline) {
+			asked = append(asked, account+" "+msg.ID)
+			msg.HTML = `<b>as sent</b>`
+			return msg, nil
+		}})
+
+		f.keys(k)
+
+		if c := f.model().composing; c == nil || !strings.Contains(c.base.Quoted.HTML, "<b>as sent</b>") {
+			t.Errorf("%s: composing %+v", k, c)
+		}
+		if len(asked) != 1 || !strings.HasPrefix(asked[0], workAcct+" ") {
+			t.Errorf("%s: asked %v", k, asked)
+		}
+	}
+}
+
+func TestForward_PicturesShownInlineArentAttached(t *testing.T) {
+	d := &downloads{}
+	deps := d.deps()
+	deps.Original = func(_ context.Context, _ string, msg model.Message, dir string) (model.Message, []compose.Inline) {
+		msg.Attachments[0].ContentID, msg.HTML = "ii_1", `<img src="cid:ii_1">`
+		return msg, []compose.Inline{{ContentID: "ii_1", Path: dir + "/pic"}}
+	}
+	f := newFixtureWith(t, 100, 24, deps)
+
+	f.keys("f")
+
+	c := f.model().composing
+	if c == nil || len(c.base.Attach) != 0 || len(c.base.Quoted.Inline) != 1 || len(d.names) != 0 {
+		t.Fatalf("composing %+v, downloaded %v", c, d.names)
+	}
+}
+
+func TestReply_OfflineQuotesTheText(t *testing.T) {
+	f := newFixtureWith(t, 100, 24, Deps{Original: func(_ context.Context, _ string, msg model.Message, _ string) (model.Message, []compose.Inline) {
+		return msg, nil // Gmail unreachable
+	}})
+
+	f.keys("r")
+
+	if c := f.model().composing; c == nil || c.base.Quoted.HTML == "" || strings.Contains(c.base.Quoted.HTML, "<b>") {
+		t.Fatalf("composing %+v", c)
+	}
+}
+
 func TestAttachments_ChooseWhichToOpen(t *testing.T) {
 	d := &downloads{}
 	f := newFixtureWith(t, 100, 24, d.deps())

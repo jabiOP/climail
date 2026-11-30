@@ -16,6 +16,29 @@ func withFiles(m model.Message, names ...string) model.Message {
 	return m
 }
 
+func TestForwardAndReply_SendTheOriginalsPicturesInline(t *testing.T) {
+	for _, cmd := range []string{"forward", "reply"} {
+		h := newHarness(t, work)
+		m := withFiles(msg("a1", "a", "Report", 30, "INBOX"), "logo.png", "report.pdf")
+		m.Attachments[0].ContentID, m.HTML = "ii_1", `<p>See <img src="cid:ii_1"></p>`
+		h.gmail[work].Deliver(m)
+		h.edit = func(old string) string {
+			return strings.Replace(strings.Replace(old, "To: \n", "To: bob@example.com\n", 1), "\n\n", "\n\nSee below", 1)
+		}
+		h.stdin = "y\n"
+
+		h.mustRun(cmd, "a")
+
+		raw := h.sentText(work)
+		if !strings.Contains(raw, "Content-Id: <ii_1>") || strings.Contains(raw, "attachment; filename=logo.png") {
+			t.Errorf("%s: sent:\n%s", cmd, raw)
+		}
+		if want := cmd == "forward"; strings.Contains(raw, "attachment; filename=report.pdf") != want {
+			t.Errorf("%s: report.pdf attached: want %v", cmd, want)
+		}
+	}
+}
+
 func TestAttachments_List(t *testing.T) {
 	h := newHarness(t, work)
 	h.gmail[work].Deliver(withFiles(msg("a1", "a", "Docs", 30, "INBOX"), "a.pdf", "b.png"))

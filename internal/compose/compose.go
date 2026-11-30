@@ -35,10 +35,27 @@ type Draft struct {
 	// replaces that draft, sending removes it.
 	DraftID string
 
+	// Quoted is what a reply quotes or a forward includes, sent with its
+	// original formatting while its text in Body is left as it was.
+	Quoted Quoted
+
 	// From is the address it goes from when not the account's own: another
 	// of its "Send mail as" addresses. In a parsed draft, From as typed: an
 	// account or an address, which the service resolves.
 	From string
+}
+
+// Quoted is the original of a reply or forward: Text as it is in the
+// draft's body, and the HTML sent in its place (Gmail's quote, the
+// original's own formatting inside).
+type Quoted struct {
+	Text, HTML string
+	Inline     []Inline // the pictures its HTML shows, sent with it
+}
+
+// Inline is a picture an HTML part shows ("cid:" ContentID), from a file.
+type Inline struct {
+	ContentID, Path string
 }
 
 // Sender is the address the draft goes from.
@@ -94,12 +111,15 @@ func Reply(t model.Thread, orig model.Message, account string, all bool, now tim
 	}
 	to = others(to, account, sendAs, nil)
 	cc = others(cc, account, sendAs, to)
+	attr := fmt.Sprintf("On %s, %s wrote:", output.MessageDate(orig.Date, now), orig.From)
+	text := attr + "\n" + quote(orig.Body)
 	return Draft{
 		Account: account, From: from, To: addresses(to), Cc: addresses(cc),
 		Subject:  prefixed("Re: ", orig.Subject),
-		Body:     fmt.Sprintf("\n\nOn %s, %s wrote:\n%s", output.MessageDate(orig.Date, now), orig.From, quote(orig.Body)),
+		Body:     "\n\n" + text,
 		ThreadID: t.ID, InReplyTo: orig.MessageID,
 		References: strings.TrimSpace(orig.References + " " + orig.MessageID),
+		Quoted:     quoted(text, attr, gmailQuote+originalHTML(orig)+"</blockquote>"),
 	}
 }
 
@@ -111,8 +131,9 @@ func Forward(orig model.Message, account string, attach []string, now time.Time)
 	if len(orig.Cc) > 0 {
 		header += "Cc: " + addresses(orig.Cc) + "\n"
 	}
+	text := header + "\n" + orig.Body
 	return Draft{Account: account, Subject: prefixed("Fwd: ", orig.Subject), Attach: attach,
-		Body: "\n\n" + header + "\n" + orig.Body}
+		Body: "\n\n" + text, Quoted: quoted(text, header, "<br><br>"+originalHTML(orig))}
 }
 
 // WithSignature adds sig (Markdown) under the line where the message is
@@ -129,8 +150,17 @@ func WithSignature(d Draft, sig string) Draft {
 // (see DraftBody). attach are its attachments, downloaded.
 func FromDraft(m model.Message, account string, attach []string) Draft {
 	body, _ := DraftBody(m)
+	q, _ := quotedIn(m)
+	var files []string
+	for i, path := range attach { // the pictures the quote shows stay inline
+		if i < len(m.Attachments) && m.Attachments[i].ContentID != "" && strings.Contains(q.HTML, "cid:"+m.Attachments[i].ContentID) {
+			q.Inline = append(q.Inline, Inline{ContentID: m.Attachments[i].ContentID, Path: path})
+		} else {
+			files = append(files, path)
+		}
+	}
 	d := Draft{Account: account, To: addresses(m.To), Cc: addresses(m.Cc), Bcc: addresses(m.Bcc), Subject: m.Subject,
-		Body: body, Attach: attach, DraftID: m.ID, InReplyTo: m.InReplyTo, References: m.References}
+		Body: body, Attach: files, DraftID: m.ID, InReplyTo: m.InReplyTo, References: m.References, Quoted: q}
 	if m.From.Email != "" && !strings.EqualFold(m.From.Email, account) { // written to go from another of its addresses
 		d.From = m.From.Email
 	}
@@ -199,7 +229,7 @@ func (d Draft) Text() string {
 // stays in its account.
 func Parse(text string, base Draft) (Draft, error) {
 	d := Draft{Account: base.Account, ThreadID: base.ThreadID, InReplyTo: base.InReplyTo, References: base.References,
-		DraftID: base.DraftID}
+		DraftID: base.DraftID, Quoted: base.Quoted}
 	head, body, _ := strings.Cut(strings.ReplaceAll(text, "\r\n", "\n"), "\n\n")
 	for _, line := range strings.Split(head, "\n") {
 		if strings.TrimSpace(line) == "" {

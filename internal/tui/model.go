@@ -41,6 +41,10 @@ type Deps struct {
 	OpenDir     string // where attachments opened or forwarded are fetched to
 	// ViewHTML writes a message's HTML as a page for the browser; nil: V does nothing.
 	ViewHTML func(ctx context.Context, account, messageID string) (string, error)
+	// Original is a message as sent, to reply to or forward with its
+	// formatting: its HTML from Gmail, and the pictures it shows inline saved
+	// into dir; nil, or Gmail unreachable: its text is quoted.
+	Original func(ctx context.Context, account string, msg model.Message, dir string) (model.Message, []compose.Inline)
 	// Search asks Gmail and returns matching conversation IDs, fetched into
 	// the cache; nil: local search only.
 	Search func(ctx context.Context, account, query string) ([]string, error)
