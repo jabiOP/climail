@@ -109,6 +109,21 @@ func TestFromAPI_InlineImagesHaveTheirContentID(t *testing.T) {
 	}
 }
 
+func TestFromAPI_InlinePictureWithoutAName(t *testing.T) {
+	m := &gmailapi.Message{Payload: &gmailapi.MessagePart{MimeType: "multipart/related", Parts: []*gmailapi.MessagePart{
+		part("text/html", "text/html; charset=utf-8", `<img src="cid:abc@x">`),
+		{MimeType: "image/jpeg", Body: &gmailapi.MessagePartBody{AttachmentId: "att1", Size: 10},
+			Headers: []*gmailapi.MessagePartHeader{{Name: "Content-Type", Value: "image/jpeg"}, {Name: "Content-ID", Value: "<abc@x>"}}},
+	}}}
+
+	got := gmail.FromAPI("a", m)
+
+	want := []model.Attachment{{ID: "att1", Filename: "image.jpg", MimeType: "image/jpeg", Size: 10, ContentID: "abc@x"}}
+	if diff := cmp.Diff(want, got.Attachments); diff != "" {
+		t.Errorf("attachments mismatch (-want +got):\n%s", diff)
+	}
+}
+
 func TestFromAPI_ConvertsHTMLOnlyBody(t *testing.T) {
 	m := &gmailapi.Message{Payload: part("text/html", "", "<p>Hi <b>there</b></p><p>Bye</p>")}
 
