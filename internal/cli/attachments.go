@@ -2,12 +2,14 @@ package cli
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -76,6 +78,13 @@ func (a *App) ViewHTML(ctx context.Context, account, messageID string) (string, 
 	html := sent.HTML
 	if html == "" {
 		return "", errors.New("this message is plain text: it reads the same here")
+	}
+	fetch := a.fetcher(ctx, account)
+	for _, i := range sent.InlineImages() { // pictures pasted in, embedded in the page
+		att := sent.Attachments[i]
+		if data, err := fetch(ctx, messageID, i); err == nil { // else that picture is missing
+			html = strings.ReplaceAll(html, "cid:"+att.ContentID, "data:"+att.MimeType+";base64,"+base64.StdEncoding.EncodeToString(data))
+		}
 	}
 	dir := a.Paths.OpenDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {

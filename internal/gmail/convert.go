@@ -84,8 +84,7 @@ func body(root *gmailapi.MessagePart) (string, string, []model.Attachment) {
 	var plain, htmlText string
 	var atts []model.Attachment
 	for _, p := range attachmentParts(root) {
-		a := model.Attachment{Filename: p.Filename, MimeType: p.MimeType,
-			ContentID: strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(header(p, "Content-ID")), "<"), ">")}
+		a := model.Attachment{Filename: fileName(p), MimeType: p.MimeType, ContentID: contentID(p)}
 		if p.Body != nil {
 			a.ID, a.Size = p.Body.AttachmentId, p.Body.Size
 		}
@@ -93,7 +92,7 @@ func body(root *gmailapi.MessagePart) (string, string, []model.Attachment) {
 	}
 	var walk func(p *gmailapi.MessagePart)
 	walk = func(p *gmailapi.MessagePart) {
-		if p == nil || p.Filename != "" {
+		if p == nil || isFile(p) {
 			return
 		}
 		mediaType, params, _ := mime.ParseMediaType(header(p, "Content-Type"))
@@ -117,7 +116,34 @@ func body(root *gmailapi.MessagePart) (string, string, []model.Attachment) {
 	return HTMLToText(htmlText), htmlText, atts
 }
 
-// attachmentParts are a message's parts with a file name, in order: the
+// isFile is whether a part is a file: one with a name, or a picture the
+// HTML shows inline, which some mail programs send without one.
+func isFile(p *gmailapi.MessagePart) bool {
+	media := strings.ToLower(p.MimeType)
+	return p.Filename != "" || contentID(p) != "" && !strings.HasPrefix(media, "text/") && !strings.HasPrefix(media, "multipart/")
+}
+
+func contentID(p *gmailapi.MessagePart) string {
+	return strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(header(p, "Content-ID")), "<"), ">")
+}
+
+// fileName is a file part's name; one without is named by its type: "image.png".
+func fileName(p *gmailapi.MessagePart) string {
+	if p.Filename != "" {
+		return p.Filename
+	}
+	kind, sub, _ := strings.Cut(strings.ToLower(p.MimeType), "/")
+	sub, _, _ = strings.Cut(sub, "+") // svg+xml
+	if sub == "jpeg" {
+		sub = "jpg"
+	}
+	if kind == "" || sub == "" {
+		return "attachment"
+	}
+	return kind + "." + sub
+}
+
+// attachmentParts are a message's file parts (see isFile), in order: the
 // order of model.Message.Attachments, which downloads go by.
 func attachmentParts(root *gmailapi.MessagePart) []*gmailapi.MessagePart {
 	var out []*gmailapi.MessagePart
@@ -126,7 +152,7 @@ func attachmentParts(root *gmailapi.MessagePart) []*gmailapi.MessagePart {
 		if p == nil {
 			return
 		}
-		if p.Filename != "" {
+		if isFile(p) {
 			out = append(out, p)
 			return
 		}

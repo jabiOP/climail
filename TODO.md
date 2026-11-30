@@ -40,9 +40,9 @@ Last updated: 2026-11-29
 - `climail count` (unread, for status bars) and docs/scripting.md (status bars, notifications, cleanups, fzf, jq)
 - Links: `U` opens a link in the `▶` message (from a list when there are several, by number as in the text's `[n]`); only http(s)
 - Spam: `!` reports spam (in Spam: not spam), `climail spam`; undoable like the other actions
-- `V` views the `▶` message in the browser as sent: its HTML fetched from Gmail, written privately with scripts blocked
-- Signatures: new mail, replies and forwards (TUI and CLI) come with the one set in Gmail for the address they go from, as Markdown
-- Replies and forwards (TUI and CLI) send the original with its formatting (its HTML fetched from Gmail, in Gmail's quote block, pictures shown inline sent along inline), unless its quoted text was edited; offline, its text
+- `V` views the `▶` message in the browser as sent: its HTML fetched from Gmail, written privately with scripts blocked, pictures pasted in embedded in the page
+- Signatures: new mail, replies and forwards (TUI and CLI) come with the one set in Gmail for the address they go from: Markdown in the editor, sent with its own formatting (pictures, fonts, colours) unless changed
+- Replies and forwards (TUI and CLI) send the original with its formatting (its HTML fetched from Gmail, in Gmail's quote block, pictures shown inline sent along inline, even ones sent without a file name), unless its quoted text was edited; offline, its text
 - Undo send: the TUI holds mail `send_delay` (5s) after `y`; `u` takes it back to the editor (a continued draft goes back to Drafts); the CLI sends at once
 - TUI mouse (`mouse = true`): clicks select a mailbox, conversation or message and open it when already selected; the wheel moves the list and scrolls the reader
 - Each account has a color (Google Calendar's event colors, as in clindar): sidebar dot, list title, a stripe on each conversation in All accounts; chosen from Google Calendar's 24 (clindar's palette, in a grid by family) with `C` in the sidebar, or `[account_colors]` in config.toml
@@ -69,7 +69,7 @@ Last updated: 2026-11-29
 - The list unit is the thread (conversation), as in Gmail.
 - Multiple Google accounts from the start; every table is keyed by account.
 - Keys follow clindar/mutt style: vim movement, single-key actions (`a` archive, `dd` trash, `s` sync).
-- The editor shows a reply's quote and a forward's original as text; the HTML part sends the original's own HTML in its place while that text is untouched, the edited text when it isn't: formatting kept, edits respected.
+- The editor shows a reply's quote, a forward's original and the Gmail signature as text; the HTML part sends their own HTML in their place while that text is untouched, the edited text when it isn't: formatting kept, edits respected.
 - `r` replies to all and `R` to the sender only: replying to everyone is the common case, so it gets the easier key.
 - Adaptive TUI layout: sidebar | list | reader when wide, one full-screen pane at a time when narrow.
 - Labels are stored once, as a `,A,B,` column; membership queries use `instr`. Simple and fast enough for a cache of thousands of messages.
