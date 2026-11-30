@@ -47,16 +47,16 @@ Last updated: 2026-11-29
 - TUI mouse (`mouse = true`): clicks select a mailbox, conversation or message and open it when already selected; the wheel moves the list and scrolls the reader
 - Each account has a color (Google Calendar's event colors, as in clindar): sidebar dot, list title, a stripe on each conversation in All accounts; chosen from Google Calendar's 24 (clindar's palette, in a grid by family) with `C` in the sidebar, or `[account_colors]` in config.toml
 
-## Next
-
-- Manual check against real Gmail accounts (done: login, first and incremental sync, actions, sending with attachments,
+- Checked on real Gmail accounts: login, first and incremental sync, actions, sending with attachments,
   daemon on macOS, All accounts and colors, "Send mail as", `O` on mailboxes, conversations and drafts, attachment open,
   recipients by name, Read Together, first-sync progress on a fresh login, Gmail search, Bcc, reply in the right
   conversation, forward with attachments, drafts saved and continued in climail then sent, drafts started on the web
   continued, undo send with and without the daemon, replies and forwards keeping the original's formatting, formatted
   mail as it looks in Gmail, a Gmail signature in new mail and replies, `V` on a newsletter and on a message with
   inline images, framed panes and account colors on a light terminal, the mouse in iTerm2 and macOS Terminal, macOS
-  blocking a risky attachment (a `.command` file) opened with `A`, a signature's picture as it looks when sent)
+  blocking a risky attachment (a `.command` file) opened with `A`, a signature's picture as it looks when sent
+
+## Next
 
 ## Later
 
