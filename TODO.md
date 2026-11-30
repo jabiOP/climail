@@ -41,7 +41,7 @@ Last updated: 2026-11-29
 - Links: `U` opens a link in the `▶` message (from a list when there are several, by number as in the text's `[n]`); only http(s)
 - Spam: `!` reports spam (in Spam: not spam), `climail spam`; undoable like the other actions
 - `V` views the `▶` message in the browser as sent: its HTML fetched from Gmail, written privately with scripts blocked, pictures pasted in embedded in the page
-- Signatures: new mail, replies and forwards (TUI and CLI) come with the one set in Gmail for the address they go from: Markdown in the editor, sent with its own formatting (pictures, fonts, colours) unless changed
+- Signatures: new mail, replies and forwards (TUI and CLI) come with the one set in Gmail for the address they go from: Markdown in the editor, sent with its own formatting (pictures, fonts, colours) unless changed; one that's only a picture shows as `[image]`
 - Replies and forwards (TUI and CLI) send the original with its formatting (its HTML fetched from Gmail, in Gmail's quote block, pictures shown inline sent along inline, even ones sent without a file name), unless its quoted text was edited; offline, its text
 - Undo send: the TUI holds mail `send_delay` (5s) after `y`; `u` takes it back to the editor (a continued draft goes back to Drafts); the CLI sends at once
 - TUI mouse (`mouse = true`): clicks select a mailbox, conversation or message and open it when already selected; the wheel moves the list and scrolls the reader
@@ -56,7 +56,7 @@ Last updated: 2026-11-29
   continued, undo send with and without the daemon, replies and forwards keeping the original's formatting, formatted
   mail as it looks in Gmail, a Gmail signature in new mail and replies, `V` on a newsletter and on a message with
   inline images, framed panes and account colors on a light terminal, the mouse in iTerm2 and macOS Terminal, macOS
-  blocking a risky attachment (a `.command` file) opened with `A`): a signature's logo as it looks when sent
+  blocking a risky attachment (a `.command` file) opened with `A`, a signature's picture as it looks when sent)
 
 ## Later
 

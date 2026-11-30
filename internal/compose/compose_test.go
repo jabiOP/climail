@@ -625,3 +625,19 @@ func TestReplyWithGmailSignature_ContinuedKeepsBoth(t *testing.T) {
 		t.Errorf("continued draft HTML:\n%s\nwant:\n%s", html, htmlPart(t, raw))
 	}
 }
+
+func TestWithGmailSignature_OnlyAPicture(t *testing.T) {
+	sig := `<div dir="ltr"><img width="420" src="https://x/logo.png"><br></div>`
+	d := compose.WithGmailSignature(compose.Draft{Account: me, To: "bob@x.com", Body: "\n"}, sig)
+	if !strings.Contains(d.Body, "-- \n[image]\n") {
+		t.Fatalf("body %q", d.Body)
+	}
+
+	raw, err := d.Build(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if html := htmlPart(t, raw); !strings.Contains(html, sig) || strings.Contains(html, "[image]") {
+		t.Errorf("HTML:\n%s", html)
+	}
+}
