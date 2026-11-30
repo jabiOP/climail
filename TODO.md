@@ -56,7 +56,7 @@ Last updated: 2026-11-29
   continued, undo send with and without the daemon, replies and forwards keeping the original's formatting, formatted
   mail as it looks in Gmail, a Gmail signature in new mail and replies, `V` on a newsletter and on a message with
   inline images, framed panes and account colors on a light terminal, the mouse in iTerm2 and macOS Terminal, macOS
-  blocking a risky attachment (a `.command` file) opened with `A`): a signature's logo as it looks when sent
+  blocking a risky attachment (a `.command` file) opened with `A`, a signature's picture as it looks when sent)
 
 ## Later
 
