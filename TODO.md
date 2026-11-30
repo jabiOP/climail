@@ -75,7 +75,7 @@ Last updated: 2026-11-29
 - Sync fetches whole threads (threads.get), so conversations are complete; a full sync takes the newest `sync_threads` threads.
 - Dependencies `golang.org/x/net/html` (HTML-only mail as text) and `golang.org/x/text` (non-UTF-8 charsets): both already in the module graph via the Google client.
 - The reader beside the list previews without marking read; `enter` opens and marks read. After archive/trash from the reader, the next conversation opens (Gmail's behavior).
-- `/` filters the local cache as you type (instant, offline); `enter` asks Gmail, whose syntax the local filter doesn't understand. Search results show every message, spam and trash included.
+- `/` filters the local cache as you type (instant, offline); `enter` asks Gmail, whose syntax the local filter doesn't understand, and adds its matches to the local ones, newest first (Gmail matches whole words and doesn't order strictly by date, so its answer alone could drop the recent conversations just shown). Search results show every message, spam and trash included.
 - Outgoing mail is queued in the store and pushed before label changes, so writing works offline; mail Gmail refuses is kept as failed, never dropped.
 - Drafts are edited as a plain file with mutt-style headers and kept in Gmail's Drafts, queued like outgoing mail so it works offline. Drafts are found by their message ID (Gmail's draft IDs aren't cached); a continued draft leaves the local Drafts at once, so it can't be continued twice before a sync.
 - Attachments are downloaded on demand, not cached; a download refetches the message because Gmail's attachment IDs change between fetches.
