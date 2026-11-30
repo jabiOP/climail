@@ -666,3 +666,71 @@ func TestForward_AllTheConversation(t *testing.T) {
 		t.Errorf("HTML:\n%s", html)
 	}
 }
+
+func TestReply_PlainOriginalsLinksStayLinks(t *testing.T) {
+	orig := model.Message{From: alice, Subject: "Plan", Body: "See https://x.com/a?b=1&c=2. Or (http://y.org/p).\n", Date: now.Add(-time.Hour)}
+	d := reply(thread(orig), me, false, now)
+	d.To = "alice@x.com"
+
+	raw, err := d.Build(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	html := htmlPart(t, raw)
+	for _, want := range []string{`<a href="https://x.com/a?b=1&amp;c=2">https://x.com/a?b=1&amp;c=2</a>.`,
+		`(<a href="http://y.org/p">http://y.org/p</a>).`} {
+		if !strings.Contains(html, want) {
+			t.Errorf("HTML lacks %q:\n%s", want, html)
+		}
+	}
+}
+
+// webDraft is a reply drafted in Gmail on the web: what was written, the signature and the quote, in Gmail's markup.
+const webDraft = `<div dir="ltr">Sounds <b>good</b><br clear="all"><div><br></div><span class="gmail_signature_prefix">-- </span><br>` +
+	`<div dir="ltr" class="gmail_signature" data-smartmail="gmail_signature"><div dir="ltr"><font color="#888">Alice</font><br>` +
+	`<img src="https://x/logo.png"></div></div></div><br><div class="gmail_quote gmail_quote_container"><div dir="ltr" class="gmail_attr">` +
+	`On Fri, Bob &lt;bob@x.com&gt; wrote:<br></div><blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex">` +
+	`<div dir="ltr"><table><tr><td>Old news</td></tr></table></div></blockquote></div>`
+
+func TestFromDraft_WebDraftKeepsItsSignatureAndQuote(t *testing.T) {
+	m := model.Message{ID: "d1", To: []model.Address{bob}, Subject: "Re: Plan", Body: "Sounds good\n-- \nAlice\n\nOn Fri, Bob wrote:\n> Old news\n",
+		HTML: webDraft, Labels: []string{model.Draft}}
+
+	body, lossy := compose.DraftBody(m)
+	if lossy || !strings.HasPrefix(body, "Sounds **good**\n") || !strings.Contains(body, "\n-- \nAlice\n") ||
+		!strings.Contains(body, "Old news") {
+		t.Fatalf("lossy %v, body:\n%s", lossy, body)
+	}
+
+	d := compose.FromDraft(m, me, nil)
+	edited, _ := compose.Parse(strings.Replace(d.Text(), "Sounds **good**", "Sounds **great**", 1), d)
+	raw, err := edited.Build(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := htmlPart(t, raw)
+	for _, want := range []string{"<strong>great</strong>", `<font color="#888">Alice</font><br><img src="https://x/logo.png">`,
+		"<table><tr><td>Old news</td></tr></table>", "On Fri, Bob &lt;bob@x.com&gt; wrote:"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("HTML lacks %q:\n%s", want, html)
+		}
+	}
+	if strings.Count(html, "Old news") != 1 || strings.Count(html, "Alice") != 1 {
+		t.Errorf("parts twice:\n%s", html)
+	}
+}
+
+func TestFromDraft_WebDraftsOwnFormattingIsWhatsLost(t *testing.T) {
+	m := model.Message{ID: "d1", Body: "x", HTML: `<div dir="ltr"><font color="red">Red</font></div><br>` +
+		`<div class="gmail_quote"><blockquote class="gmail_quote"><table><tr><td>Old</td></tr></table></blockquote></div>`,
+		Labels: []string{model.Draft}}
+
+	if _, lossy := compose.DraftBody(m); !lossy {
+		t.Error("lossy = false: the colour is dropped")
+	}
+	m.HTML = `<div dir="ltr">Plain</div><br><div class="gmail_quote"><blockquote class="gmail_quote"><font color="red">Old</font></blockquote></div>`
+	if _, lossy := compose.DraftBody(m); lossy {
+		t.Error("lossy = true: only the quote is formatted, and it's kept")
+	}
+}

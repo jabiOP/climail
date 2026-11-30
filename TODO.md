@@ -20,7 +20,7 @@ Last updated: 2026-11-29
 - Attachments: list, download, open (CLI and TUI); forwards carry the original's attachments
 - Gmail's "Send mail as" addresses: new mail and forwards go from the default one, replies from the one the message was sent to; `From:` (and `send --from`) takes any of them; each goes out with its display name; reply all leaves all of them out
 - Mail is written in Markdown and sent formatted (HTML in Gmail's default style, plus the plain text); `send --plain` for scripts
-- Drafts written in Gmail are continued with their formatting as Markdown; climail asks first when fonts, colours or images would be lost
+- Drafts written in Gmail are continued with their formatting as Markdown, their signature and quote kept as Gmail wrote them; climail asks first when fonts, colours or images in what was written would be lost
 - Drafts live in Gmail's Drafts: `q` after editing saves one, `enter` in Drafts continues it (and asks even if left unchanged), sending removes it; `d` after editing discards (CLI too)
 - Recipients by name: `maya` in To/Cc/Bcc (and `send --to`) becomes the one matching person; `climail contacts`
 - Read Together (HEY-style): `T` shows the selected conversations, else the unread ones listed, on one page; each is archived (or replied to…) on its own as you read on, and undoing puts it back on the page
@@ -43,7 +43,7 @@ Last updated: 2026-11-29
 - `V` views the `▶` message in the browser as sent: its HTML fetched from Gmail, written privately with scripts blocked, pictures pasted in embedded in the page
 - Signatures: new mail, replies and forwards (TUI and CLI) come with the one set in Gmail for the address they go from: Markdown in the editor, sent with its own formatting (pictures, fonts, colours) unless changed; one that's only a picture shows as `[image]`
 - Forward all: `f` (TUI; `F` forwards the `▶` message only), `climail forward ID --all`: every message of the conversation, oldest first, each under its own header, with its formatting, pictures and attachments
-- Replies and forwards (TUI and CLI) send the original with its formatting (its HTML fetched from Gmail, in Gmail's quote block, pictures shown inline sent along inline, even ones sent without a file name), unless its quoted text was edited; offline, its text
+- Replies and forwards (TUI and CLI) send the original with its formatting (its HTML fetched from Gmail, in Gmail's quote block, pictures shown inline sent along inline, even ones sent without a file name), unless its quoted text was edited; offline, or with no HTML, its text, its web addresses links
 - Undo send: the TUI holds mail `send_delay` (5s) after `y`; `u` takes it back to the editor (a continued draft goes back to Drafts); the CLI sends at once
 - TUI mouse (`mouse = true`): clicks select a mailbox, conversation or message and open it when already selected; the wheel moves the list and scrolls the reader
 - Each account has a color (Google Calendar's event colors, as in clindar): sidebar dot, list title, a stripe on each conversation in All accounts; chosen from Google Calendar's 24 (clindar's palette, in a grid by family) with `C` in the sidebar, or `[account_colors]` in config.toml

@@ -3,6 +3,7 @@ package compose
 import (
 	"bytes"
 	"html"
+	"regexp"
 	"strings"
 
 	"github.com/yuin/goldmark"
@@ -119,7 +120,7 @@ func quoted(text, attribution, original string) Quoted {
 // content, the styles in its head kept; its text when it has no HTML.
 func originalHTML(m model.Message) string {
 	if m.HTML == "" {
-		return strings.ReplaceAll(html.EscapeString(strings.TrimRight(m.Body, "\n")), "\n", "<br>")
+		return strings.ReplaceAll(linkify(strings.TrimRight(m.Body, "\n")), "\n", "<br>")
 	}
 	lower := strings.ToLower(m.HTML)
 	open := strings.Index(lower, "<body")
@@ -150,6 +151,24 @@ func originalHTML(m model.Message) string {
 // sigStart begins a signature in a mail's HTML (Gmail's markup for it).
 const sigStart = `<br><span class="gmail_signature_prefix">-- </span><br><div dir="ltr" class="gmail_signature">`
 
+// plainLink is a web address in plain text.
+var plainLink = regexp.MustCompile(`https?://[^\s<>"]+`)
+
+// linkify is plain text as HTML, its web addresses links. The punctuation
+// an address ends with is the sentence's, not the link's.
+func linkify(text string) string {
+	var b strings.Builder
+	at := 0
+	for _, m := range plainLink.FindAllStringIndex(text, -1) {
+		url := strings.TrimRight(text[m[0]:m[1]], ".,;:!?)'")
+		b.WriteString(html.EscapeString(text[at:m[0]]))
+		b.WriteString(`<a href="` + html.EscapeString(url) + `">` + html.EscapeString(url) + "</a>")
+		at = m[0] + len(url)
+	}
+	b.WriteString(html.EscapeString(text[at:]))
+	return b.String()
+}
+
 // html is the draft's HTML part: its Markdown rendered, with the signature
 // and the original it quotes or forwards in their own formatting, each
 // unless its text was edited (quoted says whether the original is in).
@@ -171,7 +190,7 @@ func (d Draft) html() (html string, quoted bool, err error) {
 	h, err := HTML(text)
 	html = strings.TrimSuffix(h, "\n") + sig
 	if quoted {
-		html += quoteStart + strings.TrimPrefix(d.Quoted.HTML, strings.TrimPrefix(quoteStart, "<br>"))
+		html += "<br>" + d.Quoted.HTML
 	}
 	return html + "\n", quoted, err
 }
@@ -189,7 +208,7 @@ func cutBlock(text, block string) (string, bool) {
 // sends in their own formatting, so they're sent the same when it's continued.
 func formattedIn(m model.Message) (sig Signature, q Quoted, ok bool) {
 	page, body := strings.ReplaceAll(m.HTML, "\r\n", "\n"), strings.ReplaceAll(m.Body, "\r\n", "\n")
-	if i := strings.Index(page, quoteStart); i >= 0 {
+	if i := strings.Index(page, strings.TrimSuffix(quoteStart, `">`)); i >= 0 { // Gmail's may have more classes
 		page, q.HTML = page[:i], strings.TrimSuffix(page[i+len("<br>"):], "\n")
 	}
 	if i := strings.Index(page, sigStart); i >= 0 {

@@ -61,7 +61,8 @@ closes, climail asks, naming that address first (`From you@work.example: send â€
 climail can't read as a mail stays on disk instead, and its path is shown), `d` discard it (neither sent nor saved; a
 draft continued from Drafts stays there as it was). In Drafts (`gd`), `enter` continues a draft,
 its attachments included; sending it takes it out of Drafts. A draft written in Gmail opens with its formatting as
-Markdown; when it has formatting Markdown can't keep (fonts, colours, sizes, images), climail asks first: `e` edit it
+Markdown; its signature and what it quotes or forwards keep their own formatting, as for any reply. When what you
+wrote has formatting Markdown can't keep (fonts, colours, sizes, images), climail asks first: `e` edit it
 anyway (that formatting becomes Gmail's default), `O` open it in Gmail instead.
 A new mail left unchanged is dropped; a draft continued from Drafts is asked about even unchanged, so it can be sent as it is. Mail is queued and sent with the next sync, so writing works offline; mail Gmail refuses
 stays in `climail outbox`. In the TUI, mail waits `send_delay` (5s) after `y` before it goes: `u` meanwhile takes it

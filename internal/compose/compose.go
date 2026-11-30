@@ -189,7 +189,10 @@ func signatureText(html string) string {
 // (see DraftBody). attach are its attachments, downloaded.
 func FromDraft(m model.Message, account string, attach []string) Draft {
 	body, _ := DraftBody(m)
-	sig, q, _ := formattedIn(m)
+	sig, q, ok := formattedIn(m)
+	if !ok {
+		_, sig, q, _, _ = gmailParts(m.HTML)
+	}
 	var files []string
 	for i, path := range attach { // the pictures the quote shows stay inline
 		if i < len(m.Attachments) && m.Attachments[i].ContentID != "" && strings.Contains(q.HTML, "cid:"+m.Attachments[i].ContentID) {
