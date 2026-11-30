@@ -2,6 +2,7 @@ package compose
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -24,7 +25,79 @@ func DraftBody(m model.Message) (body string, lossy bool) {
 	if _, _, ok := formattedIn(m); ok {
 		return m.Body, false
 	}
+	if body, _, _, lossy, ok := gmailParts(m.HTML); ok {
+		return body, lossy
+	}
 	return MarkdownFromHTML(m.HTML)
+}
+
+// gmailParts splits a draft written in Gmail at the signature and quote
+// its compose window marks: they're kept as written (sig, q), and only the
+// rest is converted, so lossy is about what was written.
+func gmailParts(src string) (body string, sig Signature, q Quoted, lossy, ok bool) {
+	own := src
+	if start, _, _, end, found := element(src, "div", "gmail_quote"); found {
+		q.HTML, own = src[start:end], src[:start]+src[end:]
+		md, _ := MarkdownFromHTML(q.HTML)
+		q.Text = strings.TrimSpace(md) + "\n"
+	}
+	if start, inner, innerEnd, end, found := element(own, "div", "gmail_signature"); found {
+		if p, _, _, _, ok := element(own[:start], "span", "gmail_signature_prefix"); ok {
+			start = p
+		}
+		sig.HTML, own = own[inner:innerEnd], own[:start]+own[end:]
+		sig.Text = signatureText(sig.HTML)
+	}
+	if q.HTML == "" && sig.HTML == "" {
+		return "", Signature{}, Quoted{}, false, false
+	}
+	md, lossy := MarkdownFromHTML(own)
+	body = strings.TrimSpace(md) + "\n"
+	if sig.Text != "" {
+		body += "\n-- \n" + sig.Text + "\n"
+	}
+	if q.HTML != "" {
+		body += "\n" + q.Text
+	}
+	return body, sig, q, lossy, true
+}
+
+// element finds the first tag element whose class list has class: where it
+// starts, its content's start and end, and where it ends.
+func element(src, tag, class string) (start, inner, innerEnd, end int, ok bool) {
+	z := html.NewTokenizer(strings.NewReader(src))
+	at, depth := 0, 0
+	for {
+		tt := z.Next()
+		if tt == html.ErrorToken {
+			return 0, 0, 0, 0, false
+		}
+		n := len(z.Raw())
+		name, hasAttr := z.TagName()
+		switch {
+		case tt == html.StartTagToken && string(name) == tag && depth > 0:
+			depth++
+		case tt == html.StartTagToken && string(name) == tag && hasAttr && hasClass(z, class):
+			start, inner, depth = at, at+n, 1
+		case tt == html.EndTagToken && string(name) == tag && depth > 0:
+			if depth--; depth == 0 {
+				return start, inner, at, at + n, true
+			}
+		}
+		at += n
+	}
+}
+
+func hasClass(z *html.Tokenizer, class string) bool {
+	for {
+		k, v, more := z.TagAttr()
+		if string(k) == "class" && slices.Contains(strings.Fields(string(v)), class) {
+			return true
+		}
+		if !more {
+			return false
+		}
+	}
 }
 
 // MarkdownFromHTML turns a mail's HTML (Gmail's compose window writes a

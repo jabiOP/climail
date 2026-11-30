@@ -190,7 +190,7 @@ func (d Draft) html() (html string, quoted bool, err error) {
 	h, err := HTML(text)
 	html = strings.TrimSuffix(h, "\n") + sig
 	if quoted {
-		html += quoteStart + strings.TrimPrefix(d.Quoted.HTML, strings.TrimPrefix(quoteStart, "<br>"))
+		html += "<br>" + d.Quoted.HTML
 	}
 	return html + "\n", quoted, err
 }
@@ -208,7 +208,7 @@ func cutBlock(text, block string) (string, bool) {
 // sends in their own formatting, so they're sent the same when it's continued.
 func formattedIn(m model.Message) (sig Signature, q Quoted, ok bool) {
 	page, body := strings.ReplaceAll(m.HTML, "\r\n", "\n"), strings.ReplaceAll(m.Body, "\r\n", "\n")
-	if i := strings.Index(page, quoteStart); i >= 0 {
+	if i := strings.Index(page, strings.TrimSuffix(quoteStart, `">`)); i >= 0 { // Gmail's may have more classes
 		page, q.HTML = page[:i], strings.TrimSuffix(page[i+len("<br>"):], "\n")
 	}
 	if i := strings.Index(page, sigStart); i >= 0 {

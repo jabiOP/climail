@@ -20,7 +20,7 @@ Last updated: 2026-11-29
 - Attachments: list, download, open (CLI and TUI); forwards carry the original's attachments
 - Gmail's "Send mail as" addresses: new mail and forwards go from the default one, replies from the one the message was sent to; `From:` (and `send --from`) takes any of them; each goes out with its display name; reply all leaves all of them out
 - Mail is written in Markdown and sent formatted (HTML in Gmail's default style, plus the plain text); `send --plain` for scripts
-- Drafts written in Gmail are continued with their formatting as Markdown; climail asks first when fonts, colours or images would be lost
+- Drafts written in Gmail are continued with their formatting as Markdown, their signature and quote kept as Gmail wrote them; climail asks first when fonts, colours or images in what was written would be lost
 - Drafts live in Gmail's Drafts: `q` after editing saves one, `enter` in Drafts continues it (and asks even if left unchanged), sending removes it; `d` after editing discards (CLI too)
 - Recipients by name: `maya` in To/Cc/Bcc (and `send --to`) becomes the one matching person; `climail contacts`
 - Read Together (HEY-style): `T` shows the selected conversations, else the unread ones listed, on one page; each is archived (or replied to…) on its own as you read on, and undoing puts it back on the page
