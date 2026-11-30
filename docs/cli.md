@@ -28,7 +28,8 @@ Spam and Trash, their unread counts added up. Actions, replies and attachments u
 | `o`, `O` | expand/collapse all messages; open in Gmail on the web: from the list, the mailbox (or search) shown; from the reader, the conversation |
 | `/` | search mail as you type (local cache); `enter` then searches all of Gmail, with its syntax (`from:maya has:attachment`); `esc` cancels |
 | `gi` `gs` `gt` `gd` `ga` `g#` `g!` | go to Inbox, Starred, Sent, Drafts, All Mail, Trash, Spam |
-| `c`, `r`, `R`, `f` | write a new mail, reply all, reply (to the sender only), forward with attachments (in your editor); in a conversation of several messages, they act on the message marked with `▶` and a bar: the one a reply answers (the latest from someone else) until `tab`/`shift+tab` move it |
+| `c`, `r`, `R`, `F` | write a new mail, reply all, reply (to the sender only), forward one message with attachments (in your editor); in a conversation of several messages, they act on the message marked with `▶` and a bar: the one a reply answers (the latest from someone else) until `tab`/`shift+tab` move it |
+| `f` | forward the whole conversation, every message oldest first with its attachments (Gmail's "Forward all") |
 | `A`, `D` | open an attachment (choose by number when there are several), save them all in `download_dir`: the `▶` message's |
 | `V` | view the `▶` message in your browser as it was sent (fetched from Gmail; scripts blocked, but its pictures load from the sender's servers) |
 | `U` | open a link in the `▶` message in your browser: the only one at once, else from a list (`j`/`k` or its number, as in the text's `[3]`, then `enter`) |
@@ -79,7 +80,8 @@ climail list [LABEL] [-q WORDS] [-n N]      conversations, newest first (default
 climail show ID                             a conversation as plain text
 climail search QUERY... [--offline]         search all of Gmail, with Gmail's syntax
 climail compose [--to A] [-s SUBJECT]       write a new mail in your editor
-climail reply ID [--all] | forward ID       reply or forward in your editor
+climail reply ID [--all]                    reply in your editor (--all: to everyone)
+climail forward ID [--all]                  forward in your editor (--all: the whole conversation)
 climail send --to A [-s S] [--from F] [--attach F] [--plain] < BODY   send without an editor (--plain: not from Markdown)
 climail outbox [retry ID | discard ID]      mail waiting to be sent, or refused by Gmail
 climail log [-n 20]                         changes and mail Gmail rejected, newest first

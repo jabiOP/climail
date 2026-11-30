@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/jabiOP/climail/internal/compose"
+	"github.com/jabiOP/climail/internal/model"
 )
 
 // draftFlags are the headers a command line can fill in.
@@ -95,10 +97,11 @@ func newReplyCmd(app *App) *cobra.Command {
 
 func newForwardCmd(app *App) *cobra.Command {
 	var account string
+	var all bool
 	var f draftFlags
 	cmd := &cobra.Command{
 		Use:   "forward ID",
-		Short: "Forward a conversation's latest message, with its attachments, in your editor",
+		Short: "Forward a conversation's latest message (--all: the whole conversation), with its attachments, in your editor",
 		Args:  exactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -110,13 +113,24 @@ func newForwardCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			dir := app.composeDir("forward-")
-			orig, inline := app.Original(ctx, acct, t.Latest(), dir)
-			files, err := app.forwardFiles(ctx, acct, orig, dir)
-			if err != nil {
-				fmt.Fprintf(app.Stderr, "climail: warning: the attachments aren't included: %v\n", err)
+			msgs := []model.Message{t.Latest()}
+			if all {
+				msgs = slices.DeleteFunc(slices.Clone(t.Messages), func(m model.Message) bool { return m.Has(model.Draft) })
 			}
-			d := compose.Forward(orig, acct, files, app.Now())
+			dir := app.composeDir("forward-")
+			var files []string
+			var inline []compose.Inline
+			for i := range msgs {
+				var in []compose.Inline
+				msgs[i], in = app.Original(ctx, acct, msgs[i], dir)
+				inline = append(inline, in...)
+				fs, err := app.forwardFiles(ctx, acct, msgs[i], dir)
+				if err != nil {
+					fmt.Fprintf(app.Stderr, "climail: warning: the attachments aren't included: %v\n", err)
+				}
+				files = append(files, fs...)
+			}
+			d := compose.Forward(msgs, acct, files, app.Now())
 			d.Quoted.Inline = inline
 			d.From = app.defaultFrom(ctx, acct)
 			return app.editAndSend(ctx, f.over(d))
@@ -124,6 +138,7 @@ func newForwardCmd(app *App) *cobra.Command {
 	}
 	addAccountFlag(cmd, &account)
 	addDraftFlags(cmd, &f)
+	cmd.Flags().BoolVar(&all, "all", false, "forward every message of the conversation, oldest first")
 	return cmd
 }
 

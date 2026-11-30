@@ -42,6 +42,7 @@ Last updated: 2026-11-29
 - Spam: `!` reports spam (in Spam: not spam), `climail spam`; undoable like the other actions
 - `V` views the `▶` message in the browser as sent: its HTML fetched from Gmail, written privately with scripts blocked, pictures pasted in embedded in the page
 - Signatures: new mail, replies and forwards (TUI and CLI) come with the one set in Gmail for the address they go from: Markdown in the editor, sent with its own formatting (pictures, fonts, colours) unless changed; one that's only a picture shows as `[image]`
+- Forward all: `f` (TUI; `F` forwards the `▶` message only), `climail forward ID --all`: every message of the conversation, oldest first, each under its own header, with its formatting, pictures and attachments
 - Replies and forwards (TUI and CLI) send the original with its formatting (its HTML fetched from Gmail, in Gmail's quote block, pictures shown inline sent along inline, even ones sent without a file name), unless its quoted text was edited; offline, its text
 - Undo send: the TUI holds mail `send_delay` (5s) after `y`; `u` takes it back to the editor (a continued draft goes back to Drafts); the CLI sends at once
 - TUI mouse (`mouse = true`): clicks select a mailbox, conversation or message and open it when already selected; the wheel moves the list and scrolls the reader
@@ -71,7 +72,7 @@ Last updated: 2026-11-29
 - Multiple Google accounts from the start; every table is keyed by account.
 - Keys follow clindar/mutt style: vim movement, single-key actions (`a` archive, `dd` trash, `s` sync).
 - The editor shows a reply's quote, a forward's original and the Gmail signature as text; the HTML part sends their own HTML in their place while that text is untouched, the edited text when it isn't: formatting kept, edits respected.
-- `r` replies to all and `R` to the sender only: replying to everyone is the common case, so it gets the easier key.
+- `r` replies to all and `R` to the sender only: replying to everyone is the common case, so it gets the easier key. Likewise `f` forwards the whole conversation and `F` one message.
 - Adaptive TUI layout: sidebar | list | reader when wide, one full-screen pane at a time when narrow.
 - Labels are stored once, as a `,A,B,` column; membership queries use `instr`. Simple and fast enough for a cache of thousands of messages.
 - Outbox holds one label delta per message; a change that undoes a pending one cancels it. Trash is the TRASH label, pushed through Gmail's trash endpoint. Label deltas are idempotent, so there are no conflicts.

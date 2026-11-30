@@ -289,11 +289,13 @@ func (m Model) threadKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		t, _ := m.current()
 		pointed, _ := m.pointed()
 		all, sendAs := key.Matches(msg, keys.ReplyAll), m.deps.Service.SendAs(m.ctx, t.Account)
-		return m.composeWith(t, pointed, "", true, func(orig model.Message, _ []string) compose.Draft {
-			return m.deps.Service.Signed(m.ctx, compose.Reply(t, orig, t.Account, all, m.deps.Now(), sendAs...))
+		return m.composeWith(t, []model.Message{pointed}, "", true, func(origs []model.Message, _ []string) compose.Draft {
+			return m.deps.Service.Signed(m.ctx, compose.Reply(t, origs[0], t.Account, all, m.deps.Now(), sendAs...))
 		})
 	case key.Matches(msg, keys.Forward):
-		return m.forward()
+		return m.forward(false)
+	case key.Matches(msg, keys.ForwardAll):
+		return m.forward(true)
 	case key.Matches(msg, keys.SaveFiles):
 		return m.saveAll()
 	case key.Matches(msg, keys.OpenFile):

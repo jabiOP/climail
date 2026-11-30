@@ -41,6 +41,26 @@ func TestForwardAndReply_SendTheOriginalsPicturesInline(t *testing.T) {
 	}
 }
 
+func TestForwardAll_SendsTheWholeConversation(t *testing.T) {
+	h := newHarness(t, work)
+	h.gmail[work].Deliver(withFiles(msg("a1", "a", "Report", 60, "INBOX"), "first.pdf"),
+		withFiles(msg("a2", "a", "Re: Report", 30, "INBOX"), "second.pdf"))
+	h.edit = func(old string) string { return strings.Replace(old, "To: \n", "To: bob@example.com\n", 1) }
+	h.stdin = "y\n"
+
+	h.mustRun("forward", "a", "--all")
+
+	raw := h.sentText(work)
+	for _, want := range []string{"Subject: Fwd: Report", "body a1", "body a2", "filename=first.pdf", "filename=second.pdf"} {
+		if !strings.Contains(raw, want) {
+			t.Errorf("sent mail lacks %q:\n%s", want, raw)
+		}
+	}
+	if i, j := strings.Index(raw, "body a1"), strings.Index(raw, "body a2"); j < i {
+		t.Error("not oldest first")
+	}
+}
+
 func TestViewHTML_ShowsInlinePictures(t *testing.T) {
 	h := newHarness(t, work)
 	m := withFiles(msg("a1", "a", "Report", 30, "INBOX"), "logo.png")

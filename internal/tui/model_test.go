@@ -995,7 +995,7 @@ func TestForward_FetchesAttachmentsIntoDraft(t *testing.T) {
 	d := &downloads{}
 	f := newFixtureWith(t, 100, 24, d.deps())
 
-	f.keys("f")
+	f.keys("F")
 
 	c := f.model().composing
 	if c == nil || len(c.base.Attach) != 1 || !strings.HasPrefix(c.base.Attach[0], "/open/forward-") {
@@ -1008,7 +1008,7 @@ func TestForward_FetchesAttachmentsIntoDraft(t *testing.T) {
 }
 
 func TestReplyAndForward_QuoteTheOriginalsHTML(t *testing.T) {
-	for _, k := range []string{"r", "f"} {
+	for _, k := range []string{"r", "F"} {
 		var asked []string
 		f := newFixtureWith(t, 100, 24, Deps{Original: func(_ context.Context, account string, msg model.Message, _ string) (model.Message, []compose.Inline) {
 			asked = append(asked, account+" "+msg.ID)
@@ -1027,6 +1027,31 @@ func TestReplyAndForward_QuoteTheOriginalsHTML(t *testing.T) {
 	}
 }
 
+func TestForwardAll_TheWholeConversation(t *testing.T) {
+	d := &downloads{}
+	deps := d.deps()
+	var asked []string
+	deps.Original = func(_ context.Context, _ string, msg model.Message, _ string) (model.Message, []compose.Inline) {
+		asked = append(asked, msg.ID)
+		return msg, nil
+	}
+	f := newFixtureWith(t, 100, 24, deps)
+	th, _ := f.model().current()
+
+	f.keys("f")
+
+	c := f.model().composing
+	if c == nil {
+		t.Fatal("not composing")
+	}
+	if c.base.Subject != "Fwd: "+th.Subject() || strings.Count(c.base.Body, "---------- Forwarded message ---------") != len(th.Messages) {
+		t.Errorf("subject %q, body:\n%s", c.base.Subject, c.base.Body)
+	}
+	if len(asked) != len(th.Messages) || len(c.base.Attach) != len(th.Attachments()) {
+		t.Errorf("asked %v, attach %v (want %d)", asked, c.base.Attach, len(th.Attachments()))
+	}
+}
+
 func TestForward_PicturesShownInlineArentAttached(t *testing.T) {
 	d := &downloads{}
 	deps := d.deps()
@@ -1036,7 +1061,7 @@ func TestForward_PicturesShownInlineArentAttached(t *testing.T) {
 	}
 	f := newFixtureWith(t, 100, 24, deps)
 
-	f.keys("f")
+	f.keys("F")
 
 	c := f.model().composing
 	if c == nil || len(c.base.Attach) != 0 || len(c.base.Quoted.Inline) != 1 || len(d.names) != 0 {

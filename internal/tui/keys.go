@@ -15,7 +15,7 @@ func bind(help, desc string, keys ...string) key.Binding {
 // and the help screen lists them.
 var keys = struct {
 	Up, Down, PageUp, PageDown, HalfUp, HalfDown, Top, Bottom, Left, Right, Open, Back, Next, Prev, NextMessage, PrevMessage, ReadNext, ReadPrev,
-	Archive, Trash, Inbox, Spam, Read, Star, Select, Together, Undo, Expand, Browser, Compose, Reply, ReplyAll, Forward, SaveFiles, OpenFile, Links, View,
+	Archive, Trash, Inbox, Spam, Read, Star, Select, Together, Undo, Expand, Browser, Compose, Reply, ReplyAll, Forward, ForwardAll, SaveFiles, OpenFile, Links, View,
 	Search, Sync, PrevAccount, NextAccount, Sidebar, PickColor, Log, Help, Quit, ForceQuit key.Binding
 }{
 	Up:          bind("k", "up", "k", "up"),
@@ -50,7 +50,8 @@ var keys = struct {
 	Compose:     bind("c", "write a new mail", "c"),
 	Reply:       bind("R", "reply", "R"),
 	ReplyAll:    bind("r", "reply all", "r"),
-	Forward:     bind("f", "forward", "f"),
+	Forward:     bind("F", "forward the ▶ message", "F"),
+	ForwardAll:  bind("f", "forward the whole conversation", "f"),
 	SaveFiles:   bind("D", "save the attachments", "D"),
 	OpenFile:    bind("A", "open an attachment", "A"),
 	Links:       bind("U", "open a link in the message", "U"),
@@ -109,7 +110,7 @@ func helpText() string {
 		})
 	right := helpColumn(
 		"Conversations", []helpRow{
-			pair(keys.ReplyAll, keys.Reply, "reply all / reply"), one(keys.Forward, "forward"),
+			pair(keys.ReplyAll, keys.Reply, "reply all / reply"), pair(keys.ForwardAll, keys.Forward, "forward all / one"),
 			pair(keys.OpenFile, keys.SaveFiles, "open / save attachments"), pair(keys.Links, keys.View, "link / view in browser"),
 			one(keys.Archive, "archive"), one(keys.Trash, "move to Trash"), pair(keys.Inbox, keys.Spam, "to Inbox / spam"),
 			one(keys.Read, "mark read / unread"), one(keys.Star, "star / unstar"),

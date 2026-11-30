@@ -129,12 +129,17 @@ func (m Model) choosePrompt() string {
 	return "Open: " + strings.Join(parts, " · ") + " · esc cancel"
 }
 
-// forward drafts a forward of the message ▶ marks, fetching its attachments first.
-func (m Model) forward() (tea.Model, tea.Cmd) {
+// forward drafts a forward of the message ▶ marks, or with all, of the
+// whole conversation, fetching the attachments first.
+func (m Model) forward(all bool) (tea.Model, tea.Cmd) {
 	t, _ := m.current()
-	msg, _ := m.pointed()
-	return m.composeWith(t, msg, "forward-", true, func(orig model.Message, paths []string) compose.Draft {
-		d := compose.Forward(orig, t.Account, paths, m.deps.Now())
+	pointed, _ := m.pointed()
+	msgs := []model.Message{pointed}
+	if all {
+		msgs = slices.DeleteFunc(slices.Clone(t.Messages), func(msg model.Message) bool { return msg.Has(model.Draft) })
+	}
+	return m.composeWith(t, msgs, "forward-", true, func(origs []model.Message, paths []string) compose.Draft {
+		d := compose.Forward(origs, t.Account, paths, m.deps.Now())
 		d.From = m.deps.Service.DefaultFrom(m.ctx, t.Account)
 		return m.deps.Service.Signed(m.ctx, d)
 	})
@@ -175,26 +180,28 @@ func (m Model) askDraftKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) editDraft(t model.Thread, d model.Message) (tea.Model, tea.Cmd) {
-	return m.composeWith(t, d, "draft-", false, func(d model.Message, paths []string) compose.Draft {
-		return compose.FromDraft(d, t.Account, paths)
+	return m.composeWith(t, []model.Message{d}, "draft-", false, func(msgs []model.Message, paths []string) compose.Draft {
+		return compose.FromDraft(msgs[0], t.Account, paths)
 	})
 }
 
-// composeWith opens a draft made from msg, one of the conversation's
-// messages: with its attachments, downloaded into a folder named after
-// dirPrefix ("": none), and, to quote it, as it was sent (see Deps.Original).
-func (m Model) composeWith(t model.Thread, msg model.Message, dirPrefix string, quote bool,
-	draft func(orig model.Message, paths []string) compose.Draft) (tea.Model, tea.Cmd) {
+// composeWith opens a draft made from msgs, of the conversation: with their
+// attachments, downloaded into a folder named after dirPrefix ("": none),
+// and, to quote them, as they were sent (see Deps.Original).
+func (m Model) composeWith(t model.Thread, msgs []model.Message, dirPrefix string, quote bool,
+	draft func(origs []model.Message, paths []string) compose.Draft) (tea.Model, tea.Cmd) {
 	var refs []model.AttachmentRef
 	if dirPrefix != "" && m.deps.Download != nil {
-		refs = attachmentsOf(t, msg.ID)
+		for _, msg := range msgs {
+			refs = append(refs, attachmentsOf(t, msg.ID)...)
+		}
 	}
 	original := m.deps.Original
 	if !quote {
 		original = nil
 	}
 	if len(refs) == 0 && original == nil {
-		return m.startCompose(draft(msg, nil))
+		return m.startCompose(draft(msgs, nil))
 	}
 	m.message = "Fetching the message…"
 	if len(refs) > 0 {
@@ -205,18 +212,26 @@ func (m Model) composeWith(t model.Thread, msg model.Message, dirPrefix string, 
 	}
 	dl, ctx, account := m.deps.Download, m.ctx, t.Account
 	dir := filepath.Join(m.deps.OpenDir, dirPrefix+m.deps.Now().Format("20060102-150405.000"))
+	msgs = slices.Clone(msgs)
 	return m, func() tea.Msg {
 		var inline []compose.Inline
 		if original != nil {
-			msg, inline = original(ctx, account, msg, dir)
-			refs = slices.DeleteFunc(refs, func(r model.AttachmentRef) bool { return slices.Contains(msg.InlineImages(), r.Index) })
+			for i := range msgs {
+				var in []compose.Inline
+				msgs[i], in = original(ctx, account, msgs[i], dir)
+				inline = append(inline, in...)
+				shown := msgs[i].InlineImages()
+				refs = slices.DeleteFunc(refs, func(r model.AttachmentRef) bool {
+					return r.MessageID == msgs[i].ID && slices.Contains(shown, r.Index)
+				})
+			}
 		}
 		var paths []string
 		var err error
 		if len(refs) > 0 {
 			paths, err = dl(ctx, account, refs, dir)
 		}
-		d := draft(msg, paths)
+		d := draft(msgs, paths)
 		d.Quoted.Inline = inline
 		return composeMsg{draft: d, err: err}
 	}
