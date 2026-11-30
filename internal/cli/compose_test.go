@@ -120,7 +120,7 @@ func TestCompose_ErrorOffersToEditAgain(t *testing.T) {
 func TestReply_ThreadsIntoConversation(t *testing.T) {
 	h := newHarness(t, work)
 	m := msg("a1", "a", "Plan", 30, "INBOX")
-	m.MessageID = "<plan@example.com>"
+	m.MessageID, m.HTML = "<plan@example.com>", "<p>body <b>a1</b></p>"
 	h.gmail[work].Deliver(m)
 	h.edit = func(old string) string { return strings.Replace(old, "\n\n", "\n\nSounds good", 1) }
 	h.stdin = "y\n"
@@ -129,7 +129,7 @@ func TestReply_ThreadsIntoConversation(t *testing.T) {
 
 	raw := h.sentText(work)
 	for _, want := range []string{"To: \"Alice\" <alice@example.com>", "Subject: Re: Plan", "In-Reply-To: <plan@example.com>",
-		"Sounds good", "> body a1"} {
+		"Sounds good", "> body a1", "<p>body <b>a1</b></p>"} {
 		if !strings.Contains(raw, want) {
 			t.Errorf("sent mail lacks %q:\n%s", want, raw)
 		}

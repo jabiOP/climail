@@ -21,6 +21,9 @@ func DraftBody(m model.Message) (body string, lossy bool) {
 	if ours, err := HTML(m.Body); err == nil && strings.TrimSpace(ours) == strings.TrimSpace(m.HTML) {
 		return m.Body, false
 	}
+	if _, ok := quotedIn(m); ok {
+		return m.Body, false
+	}
 	return MarkdownFromHTML(m.HTML)
 }
 

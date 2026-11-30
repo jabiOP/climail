@@ -11,6 +11,8 @@ import (
 	"github.com/yuin/goldmark/renderer"
 	gmhtml "github.com/yuin/goldmark/renderer/html"
 	"github.com/yuin/goldmark/util"
+
+	"github.com/jabiOP/climail/internal/model"
 )
 
 // markdown renders a body as Gmail's compose window would send it: line
@@ -96,4 +98,89 @@ func bracketed(n ast.Node, src []byte) bool {
 		pos = p.Lines().At(0).Start
 	}
 	return pos >= 0 && pos < len(src) && src[pos] == '<'
+}
+
+// quoteStart begins the quoted original in a mail's HTML. HTML typed in a
+// body stays text, so what's written above can't contain it.
+const quoteStart = `<br><div class="gmail_quote">`
+
+// quoted is the original as text and as Gmail sends it: attribution (its
+// lines: "On …, … wrote:" or the forward's headers) above the original.
+func quoted(text, attribution, original string) Quoted {
+	lines := strings.Split(strings.TrimRight(attribution, "\n"), "\n")
+	for i, l := range lines {
+		lines[i] = html.EscapeString(l)
+	}
+	return Quoted{Text: text, HTML: strings.TrimPrefix(quoteStart, "<br>") +
+		`<div dir="ltr" class="gmail_attr">` + strings.Join(lines, "<br>") + "<br></div>" + original + "</div>"}
+}
+
+// originalHTML is a message's HTML to include in another: its body's
+// content, the styles in its head kept; its text when it has no HTML.
+func originalHTML(m model.Message) string {
+	if m.HTML == "" {
+		return strings.ReplaceAll(html.EscapeString(strings.TrimRight(m.Body, "\n")), "\n", "<br>")
+	}
+	lower := strings.ToLower(m.HTML)
+	open := strings.Index(lower, "<body")
+	if open < 0 {
+		return m.HTML
+	}
+	var styles strings.Builder
+	for head, at := lower[:open], 0; ; {
+		i := strings.Index(head[at:], "<style")
+		if i < 0 {
+			break
+		}
+		end := strings.Index(head[at+i:], "</style>")
+		if end < 0 {
+			break
+		}
+		styles.WriteString(m.HTML[at+i : at+i+end+len("</style>")])
+		at += i + end + len("</style>")
+	}
+	start := open + strings.IndexByte(lower[open:], '>') + 1
+	end := strings.LastIndex(lower, "</body")
+	if start <= open || end < start {
+		end = len(m.HTML)
+	}
+	return styles.String() + m.HTML[start:end]
+}
+
+// html is the draft's HTML part: its Markdown rendered, and the original it
+// quotes or forwards with its own formatting, unless that text was edited.
+func (d Draft) html() (string, error) {
+	if own, ok := strings.CutSuffix(trimLines(d.Body), trimLines(d.Quoted.Text)); ok && d.Quoted.HTML != "" {
+		h, err := HTML(own)
+		return strings.TrimSuffix(h, "\n") + quoteStart + strings.TrimPrefix(d.Quoted.HTML, strings.TrimPrefix(quoteStart, "<br>")) + "\n", err
+	}
+	return HTML(d.Body)
+}
+
+// quotedIn finds the original a draft climail saved quotes, with its
+// formatting, so it's sent the same when the draft is continued.
+func quotedIn(m model.Message) (Quoted, bool) {
+	page, body := strings.ReplaceAll(m.HTML, "\r\n", "\n"), strings.ReplaceAll(m.Body, "\r\n", "\n")
+	i := strings.Index(page, quoteStart)
+	if i < 0 {
+		return Quoted{}, false
+	}
+	own, q := page[:i], Quoted{HTML: strings.TrimSuffix(page[i+len("<br>"):], "\n")}
+	lines := strings.SplitAfter(body, "\n")
+	for k := len(lines); k >= 0; k-- {
+		if h, err := HTML(trimLines(strings.Join(lines[:k], ""))); err == nil && strings.TrimSuffix(h, "\n") == own {
+			q.Text = strings.Join(lines[k:], "")
+			return q, true
+		}
+	}
+	return Quoted{}, false
+}
+
+// trimLines drops the spaces editors strip at line ends, and the blank lines at the end.
+func trimLines(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimRight(l, " \t")
+	}
+	return strings.TrimRight(strings.Join(lines, "\n"), "\n")
 }

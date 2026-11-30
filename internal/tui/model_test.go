@@ -1007,6 +1007,37 @@ func TestForward_FetchesAttachmentsIntoDraft(t *testing.T) {
 	}
 }
 
+func TestReplyAndForward_QuoteTheOriginalsHTML(t *testing.T) {
+	for _, k := range []string{"r", "f"} {
+		var asked []string
+		f := newFixtureWith(t, 100, 24, Deps{MessageHTML: func(_ context.Context, account, id string) (string, error) {
+			asked = append(asked, account+" "+id)
+			return `<b>as sent</b>`, nil
+		}})
+
+		f.keys(k)
+
+		if c := f.model().composing; c == nil || !strings.Contains(c.base.Quoted.HTML, "<b>as sent</b>") {
+			t.Errorf("%s: composing %+v", k, c)
+		}
+		if len(asked) != 1 || !strings.HasPrefix(asked[0], workAcct+" ") {
+			t.Errorf("%s: asked %v", k, asked)
+		}
+	}
+}
+
+func TestReply_OfflineQuotesTheText(t *testing.T) {
+	f := newFixtureWith(t, 100, 24, Deps{MessageHTML: func(context.Context, string, string) (string, error) {
+		return "", context.DeadlineExceeded
+	}})
+
+	f.keys("r")
+
+	if c := f.model().composing; c == nil || c.base.Quoted.HTML == "" || strings.Contains(c.base.Quoted.HTML, "<b>") {
+		t.Fatalf("composing %+v", c)
+	}
+}
+
 func TestAttachments_ChooseWhichToOpen(t *testing.T) {
 	d := &downloads{}
 	f := newFixtureWith(t, 100, 24, d.deps())

@@ -35,14 +35,26 @@ func (a *App) Download(ctx context.Context, account string, refs []model.Attachm
 	return download.All(ctx, a.fetcher(ctx, account), refs, dir)
 }
 
-// ViewHTML fetches a message's HTML from Gmail and writes it as a private
-// page, with scripts blocked, for the browser; it returns the page's path.
-func (a *App) ViewHTML(ctx context.Context, account, messageID string) (string, error) {
+// MessageHTML fetches a message's HTML from Gmail ("" when it's plain text only).
+func (a *App) MessageHTML(ctx context.Context, account, messageID string) (string, error) {
 	remote, err := a.Remote(ctx, account)
 	if err != nil {
 		return "", err
 	}
-	html, err := remote.MessageHTML(ctx, messageID)
+	return remote.MessageHTML(ctx, messageID)
+}
+
+// withHTML is msg with its HTML from Gmail, to reply or forward with its
+// formatting; when that fails, msg as it is (its text is quoted).
+func (a *App) withHTML(ctx context.Context, account string, msg model.Message) model.Message {
+	msg.HTML, _ = a.MessageHTML(ctx, account, msg.ID)
+	return msg
+}
+
+// ViewHTML fetches a message's HTML from Gmail and writes it as a private
+// page, with scripts blocked, for the browser; it returns the page's path.
+func (a *App) ViewHTML(ctx context.Context, account, messageID string) (string, error) {
+	html, err := a.MessageHTML(ctx, account, messageID)
 	if err != nil {
 		return "", err
 	}

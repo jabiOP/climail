@@ -109,7 +109,7 @@ func (d Draft) text() (ctype string, content []byte, err error) {
 	if err != nil || !d.formatted() {
 		return "text/plain; charset=utf-8", []byte(plain), err
 	}
-	html, err := HTML(d.Body)
+	html, err := d.html()
 	if err != nil {
 		return "", nil, err
 	}
