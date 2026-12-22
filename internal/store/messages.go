@@ -81,6 +81,17 @@ func (s *Store) KeepThreads(ctx context.Context, account string, threadIDs []str
 	return err
 }
 
+// KeepInThread deletes a conversation's messages except the given ones.
+func (s *Store) KeepInThread(ctx context.Context, account, threadID string, ids []string) error {
+	keep, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	_, err = s.q.ExecContext(ctx, `DELETE FROM messages WHERE account_id = ? AND thread_id = ?
+		AND id NOT IN (SELECT value FROM json_each(?))`, account, threadID, string(keep))
+	return err
+}
+
 // SetLabels replaces a cached message's labels. A message not in the cache is ignored.
 func (s *Store) SetLabels(ctx context.Context, account, id string, labels []string) error {
 	slices.Sort(labels)

@@ -412,15 +412,24 @@ func (e *Engine) pullLabels(ctx context.Context) error {
 	return e.Store.ReplaceLabels(ctx, e.Account, labels)
 }
 
-// save stores fetched messages, keeping local changes not yet pushed.
+// save stores conversations fetched whole, keeping local changes not yet
+// pushed. Messages no longer in them are gone from Gmail: when its history has
+// expired, nothing else says so.
 func (e *Engine) save(ctx context.Context, msgs []model.Message) error {
 	return e.Store.InTx(ctx, func(tx *store.Store) error { // no local change can come in between
 		msgs, err := keepPending(ctx, tx, e.Account, msgs)
 		if err != nil {
 			return err
 		}
-		for i := range msgs {
+		threads := map[string][]string{}
+		for i, m := range msgs {
 			msgs[i].Account = e.Account
+			threads[m.ThreadID] = append(threads[m.ThreadID], m.ID)
+		}
+		for id, messages := range threads {
+			if err := tx.KeepInThread(ctx, e.Account, id, messages); err != nil {
+				return err
+			}
 		}
 		return tx.UpsertMessages(ctx, msgs)
 	})

@@ -214,3 +214,19 @@ func TestPull_ChangeMadeWhileRefreshingIsKept(t *testing.T) {
 		t.Errorf("a1 = %v", got)
 	}
 }
+
+// Deleted for good on Gmail while its history expired: the rest of the
+// conversation is still there, so only fetching it again tells.
+func TestSync_ExpiredHistoryDropsDeletedMessages(t *testing.T) {
+	w := newWorld(t)
+	w.fake.Deliver(msg("a1", "a", 0, "INBOX"), msg("a2", "a", 1, "INBOX"))
+	w.sync(t)
+	w.fake.Delete("a1")
+	w.fake.ExpireHistory()
+
+	w.sync(t)
+
+	if w.local(t, "a1") != nil || w.local(t, "a2") == nil {
+		t.Errorf("a1 = %v, a2 = %v; want only a2", w.local(t, "a1"), w.local(t, "a2"))
+	}
+}
