@@ -21,6 +21,7 @@ import (
 // Client talks to Gmail for one account. It satisfies syncer.Remote.
 type Client struct {
 	svc     *gmailapi.Service
+	bulk    *gmailapi.Service // for requests that carry files: they take as long as their size needs (see transfer)
 	account string
 
 	// OnPause, if set, hears that requests wait until then for Gmail's quota.
@@ -68,13 +69,14 @@ func (c *Client) pace(ctx context.Context) error {
 	}
 }
 
-// RequestTimeout bounds every request to Google, so a stalled connection
+// RequestTimeout bounds every request to Google (more for ones with files: see transfer), so a stalled connection
 // can't hang a sync. A timeout is transient: queued changes stay queued.
 var RequestTimeout = 30 * time.Second
 
 // NewClient wraps an authorized HTTP client (see package auth). Extra options
 // let tests point it at an httptest server with option.WithEndpoint.
 func NewClient(ctx context.Context, account string, hc *http.Client, opts ...option.ClientOption) (*Client, error) {
+	unlimited := hc
 	if hc.Timeout == 0 {
 		limited := *hc // a copy: don't change the caller's client
 		limited.Timeout = RequestTimeout
@@ -84,7 +86,26 @@ func NewClient(ctx context.Context, account string, hc *http.Client, opts ...opt
 	if err != nil {
 		return nil, err
 	}
-	return &Client{svc: svc, account: account}, nil
+	bulk, err := gmailapi.NewService(ctx, append([]option.ClientOption{option.WithHTTPClient(unlimited)}, opts...)...)
+	if err != nil {
+		return nil, err
+	}
+	return &Client{svc: svc, bulk: bulk, account: account}, nil
+}
+
+// slowest is the connection, in bytes a second, on which a mail with files
+// still has time to go: 25 MB, Gmail's most, in about nine minutes.
+const slowest = 64_000
+
+// transfer is a call, made with bulk, carrying size bytes: it may take
+// RequestTimeout and the time those need, each time it's tried.
+func transfer[T any](ctx context.Context, size int64, call func(context.Context, ...googleapi.CallOption) (T, error)) func(...googleapi.CallOption) (T, error) {
+	limit := RequestTimeout + time.Duration(size)*time.Second/slowest
+	return func(opts ...googleapi.CallOption) (T, error) {
+		ctx, cancel := context.WithTimeout(ctx, limit)
+		defer cancel()
+		return call(ctx, opts...)
+	}
 }
 
 // Profile returns the account's address and its current history ID.
@@ -177,9 +198,15 @@ func (c *Client) History(ctx context.Context, start uint64) (model.Changes, uint
 			}
 			for _, l := range h.LabelsAdded {
 				ch.Relabeled = append(ch.Relabeled, l.Message.Id)
+				if model.Arrives(l.LabelIds, nil) {
+					ch.Threads = append(ch.Threads, l.Message.ThreadId)
+				}
 			}
 			for _, l := range h.LabelsRemoved {
 				ch.Relabeled = append(ch.Relabeled, l.Message.Id)
+				if model.Arrives(nil, l.LabelIds) {
+					ch.Threads = append(ch.Threads, l.Message.ThreadId)
+				}
 			}
 		}
 		latest = max(latest, resp.HistoryId)
@@ -214,7 +241,9 @@ func (c *Client) Untrash(ctx context.Context, id string) error {
 // Send sends a raw RFC 5322 message; with threadID, into that conversation.
 func (c *Client) Send(ctx context.Context, raw []byte, threadID string) error {
 	m := &gmailapi.Message{Raw: base64.URLEncoding.EncodeToString(raw), ThreadId: threadID}
-	_, err := do(c, ctx, c.svc.Users.Messages.Send("me", m).Context(ctx).Do)
+	_, err := do(c, ctx, transfer(ctx, int64(len(m.Raw)), func(ctx context.Context, opts ...googleapi.CallOption) (*gmailapi.Message, error) {
+		return c.bulk.Users.Messages.Send("me", m).Context(ctx).Do(opts...)
+	}))
 	return mapErr(err)
 }
 
@@ -239,14 +268,18 @@ func (c *Client) SaveDraft(ctx context.Context, replaces string, raw []byte, thr
 	if replaces != "" {
 		id, err := c.draftID(ctx, replaces)
 		if err == nil {
-			_, err = do(c, ctx, c.svc.Users.Drafts.Update("me", id, &gmailapi.Draft{Id: id, Message: m}).Context(ctx).Do)
+			_, err = do(c, ctx, transfer(ctx, int64(len(m.Raw)), func(ctx context.Context, opts ...googleapi.CallOption) (*gmailapi.Draft, error) {
+				return c.bulk.Users.Drafts.Update("me", id, &gmailapi.Draft{Id: id, Message: m}).Context(ctx).Do(opts...)
+			}))
 			return mapErr(err)
 		}
 		if !isNotFound(err) {
 			return err
 		}
 	}
-	_, err := do(c, ctx, c.svc.Users.Drafts.Create("me", &gmailapi.Draft{Message: m}).Context(ctx).Do)
+	_, err := do(c, ctx, transfer(ctx, int64(len(m.Raw)), func(ctx context.Context, opts ...googleapi.CallOption) (*gmailapi.Draft, error) {
+		return c.bulk.Users.Drafts.Create("me", &gmailapi.Draft{Message: m}).Context(ctx).Do(opts...)
+	}))
 	return mapErr(err)
 }
 
@@ -301,7 +334,9 @@ func (c *Client) AttachmentData(ctx context.Context, messageID string, index int
 	if body.AttachmentId == "" { // small ones come inline
 		return decodeBase64(body.Data)
 	}
-	a, err := do(c, ctx, c.svc.Users.Messages.Attachments.Get("me", messageID, body.AttachmentId).Context(ctx).Do)
+	a, err := do(c, ctx, transfer(ctx, body.Size*4/3, func(ctx context.Context, opts ...googleapi.CallOption) (*gmailapi.MessagePartBody, error) {
+		return c.bulk.Users.Messages.Attachments.Get("me", messageID, body.AttachmentId).Context(ctx).Do(opts...)
+	}))
 	if err != nil {
 		return nil, mapErr(err)
 	}

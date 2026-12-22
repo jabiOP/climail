@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jabiOP/climail/internal/model"
 )
@@ -71,7 +72,7 @@ func (s *Store) DeleteMessages(ctx context.Context, account string, ids []string
 
 // KeepThreads deletes an account's cached messages outside the threads given.
 func (s *Store) KeepThreads(ctx context.Context, account string, threadIDs []string) error {
-	ids, err := json.Marshal(threadIDs)
+	ids, err := json.Marshal(append([]string{}, threadIDs...)) // never null, which would keep them all
 	if err != nil {
 		return err
 	}
@@ -86,6 +87,13 @@ func (s *Store) SetLabels(ctx context.Context, account, id string, labels []stri
 	_, err := s.q.ExecContext(ctx, `UPDATE messages SET labels = ? WHERE account_id = ? AND id = ?`,
 		encodeLabels(slices.Compact(labels)), account, id)
 	return err
+}
+
+// HasMessages reports whether any of the account's mail is cached.
+func (s *Store) HasMessages(ctx context.Context, account string) (bool, error) {
+	var any bool
+	err := s.q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM messages WHERE account_id = ?)`, account).Scan(&any)
+	return any, err
 }
 
 // HasMessage reports whether the message is cached.
@@ -163,6 +171,7 @@ func (s *Store) Threads(ctx context.Context, account string, v View, limit, offs
 		return nil, err
 	}
 	var ids []string
+	listed := map[string]time.Time{}
 	for rows.Next() {
 		var id string
 		var last int64
@@ -171,12 +180,17 @@ func (s *Store) Threads(ctx context.Context, account string, v View, limit, offs
 			return nil, err
 		}
 		ids = append(ids, id)
+		listed[id] = time.UnixMilli(last)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return s.loadThreads(ctx, account, v.Label, ids)
+	threads, err := s.loadThreads(ctx, account, v.Label, ids)
+	for i := range threads {
+		threads[i].Listed = listed[threads[i].ID]
+	}
+	return threads, err
 }
 
 // HasThread reports whether any message of the thread is cached.

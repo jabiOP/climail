@@ -6,6 +6,7 @@ import (
 	"io"
 	"mime"
 	"net/mail"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -57,10 +58,16 @@ var wordDecoder = mime.WordDecoder{CharsetReader: charsetReader}
 
 func decodeHeader(s string) string {
 	if d, err := wordDecoder.DecodeHeader(s); err == nil {
-		return d
+		return oneLine(d)
 	}
-	return s
+	return oneLine(s)
 }
+
+var lineBreaks = regexp.MustCompile(`[\r\n]+`)
+
+// oneLine takes out the line breaks an encoded header can hold: a reply's
+// draft would read what follows them as headers of its own ("Bcc: …").
+func oneLine(s string) string { return lineBreaks.ReplaceAllString(s, " ") }
 
 func parseAddresses(s string) []model.Address {
 	if strings.TrimSpace(s) == "" {
@@ -73,7 +80,7 @@ func parseAddresses(s string) []model.Address {
 	}
 	out := make([]model.Address, len(list))
 	for i, a := range list {
-		out[i] = model.Address{Name: a.Name, Email: a.Address}
+		out[i] = model.Address{Name: oneLine(a.Name), Email: oneLine(a.Address)}
 	}
 	return out
 }
@@ -81,7 +88,6 @@ func parseAddresses(s string) []model.Address {
 // body picks the text to show, preferring a text/plain part to converting
 // HTML, and returns the HTML part too, and the attachments.
 func body(root *gmailapi.MessagePart) (string, string, []model.Attachment) {
-	var plain, htmlText string
 	var atts []model.Attachment
 	for _, p := range attachmentParts(root) {
 		a := model.Attachment{Filename: fileName(p), MimeType: p.MimeType, ContentID: contentID(p)}
@@ -90,30 +96,46 @@ func body(root *gmailapi.MessagePart) (string, string, []model.Attachment) {
 		}
 		atts = append(atts, a)
 	}
-	var walk func(p *gmailapi.MessagePart)
-	walk = func(p *gmailapi.MessagePart) {
-		if p == nil || isFile(p) {
-			return
-		}
-		mediaType, params, _ := mime.ParseMediaType(header(p, "Content-Type"))
-		if mediaType == "" {
-			mediaType = strings.ToLower(p.MimeType)
-		}
-		switch {
-		case mediaType == "text/plain" && plain == "":
-			plain = decodePart(p, params["charset"])
-		case mediaType == "text/html" && htmlText == "":
-			htmlText = decodePart(p, params["charset"])
-		}
-		for _, c := range p.Parts {
-			walk(c)
-		}
-	}
-	walk(root)
+	plain, htmlText := text(root)
 	if strings.TrimSpace(plain) != "" {
 		return strings.TrimSpace(strings.ReplaceAll(plain, "\r\n", "\n")), htmlText, atts
 	}
 	return HTMLToText(htmlText), htmlText, atts
+}
+
+// text is what a part says, plain and as HTML. Alternatives say the same
+// thing: one of them is taken. Otherwise the parts follow one another (Apple
+// Mail splits the text around a file, mailing lists add a footer).
+func text(p *gmailapi.MessagePart) (plain, htmlText string) {
+	if p == nil || isFile(p) {
+		return "", ""
+	}
+	mediaType, params, _ := mime.ParseMediaType(header(p, "Content-Type"))
+	if mediaType == "" {
+		mediaType = strings.ToLower(p.MimeType)
+	}
+	switch mediaType {
+	case "text/plain":
+		return decodePart(p, params["charset"]), ""
+	case "text/html":
+		return "", decodePart(p, params["charset"])
+	}
+	add := func(all *string, s string, attached bool) {
+		switch {
+		case strings.TrimSpace(s) == "":
+		case strings.TrimSpace(*all) == "":
+			*all = s
+		case mediaType != "multipart/alternative" && !attached:
+			*all = strings.TrimRight(*all, "\r\n") + "\n\n" + strings.TrimLeft(s, "\r\n")
+		}
+	}
+	for _, c := range p.Parts {
+		cPlain, cHTML := text(c)
+		attached := strings.EqualFold(c.MimeType, "message/rfc822") // the mail a bounce returns: only if there's nothing else
+		add(&plain, cPlain, attached)
+		add(&htmlText, cHTML, attached)
+	}
+	return plain, htmlText
 }
 
 // isFile is whether a part is a file: one with a name, or a picture the

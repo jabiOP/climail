@@ -76,3 +76,17 @@ func TestThread_Aggregates(t *testing.T) {
 		t.Errorf("Senders mismatch (-want +got):\n%s", diff)
 	}
 }
+
+func TestReplaceInline_WholeContentIDs(t *testing.T) {
+	html := `<img src="cid:img1"><img src='cid:img10'><td style="background:url(cid:img1)">`
+
+	got := model.ReplaceInline(html, "img1", "X")
+
+	if want := `<img src="X"><img src='cid:img10'><td style="background:url(X)">`; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	m := model.Message{HTML: `<img src="cid:img10">`, Attachments: []model.Attachment{{ContentID: "img1"}, {ContentID: "img10"}}}
+	if got := m.InlineImages(); len(got) != 1 || got[0] != 1 {
+		t.Errorf("InlineImages = %v, want just img10's", got)
+	}
+}

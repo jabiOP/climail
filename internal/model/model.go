@@ -91,11 +91,37 @@ type Message struct {
 func (m Message) InlineImages() []int {
 	var out []int
 	for i, a := range m.Attachments {
-		if a.ContentID != "" && strings.Contains(m.HTML, "cid:"+a.ContentID) {
+		if a.ContentID != "" && ShowsInline(m.HTML, a.ContentID) {
 			out = append(out, i)
 		}
 	}
 	return out
+}
+
+// ShowsInline says whether html shows the picture with this Content-ID.
+func ShowsInline(html, contentID string) bool {
+	return ReplaceInline(html, contentID, "") != html
+}
+
+// ReplaceInline points html at url where it shows the picture with this
+// Content-ID, not one whose Content-ID only starts with it ("img1", "img10").
+func ReplaceInline(html, contentID, url string) string {
+	ref := "cid:" + contentID
+	var b strings.Builder
+	for {
+		i := strings.Index(html, ref)
+		if i < 0 {
+			b.WriteString(html)
+			return b.String()
+		}
+		b.WriteString(html[:i])
+		html = html[i+len(ref):]
+		if html == "" || strings.ContainsAny(html[:1], "\"' \t\r\n>)&") {
+			b.WriteString(url)
+		} else {
+			b.WriteString(ref)
+		}
+	}
 }
 
 func (m Message) Has(label string) bool { return slices.Contains(m.Labels, label) }
@@ -108,6 +134,12 @@ func ApplyDelta(labels, add, remove []string) []string {
 	out = append(out, add...)
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// Arrives says whether a label change brings a message where a sync would
+// fetch it: into the Inbox, or out of spam or trash. It may not be cached.
+func Arrives(added, removed []string) bool {
+	return slices.Contains(added, Inbox) || slices.Contains(removed, Spam) || slices.Contains(removed, Trash)
 }
 
 type Label struct {
@@ -124,6 +156,8 @@ type Thread struct {
 	Account  string
 	ID       string
 	Messages []Message
+	// Listed is the date a list sorts it by: its newest message the view matches.
+	Listed time.Time
 }
 
 func (t Thread) Latest() Message { return t.Messages[len(t.Messages)-1] }
@@ -191,7 +225,7 @@ func (t Thread) Senders() []Address {
 
 // Changes is what happened in a mailbox after a point in its history.
 type Changes struct {
-	Threads   []string // threads with new messages: fetched whole
+	Threads   []string // threads with new messages, or ones that Arrive: fetched whole
 	Deleted   []string // message IDs deleted for good
 	Relabeled []string // message IDs whose labels changed
 }

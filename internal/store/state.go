@@ -18,9 +18,27 @@ func (s *Store) HistoryID(ctx context.Context, account string) (uint64, error) {
 	return id, err
 }
 
+// SetHistoryID also ends an unfinished first sync (see ResumeID).
 func (s *Store) SetHistoryID(ctx context.Context, account string, id uint64) error {
 	_, err := s.q.ExecContext(ctx, `INSERT INTO sync_state (account_id, history_id) VALUES (?, ?)
-		ON CONFLICT (account_id) DO UPDATE SET history_id = excluded.history_id`, account, id)
+		ON CONFLICT (account_id) DO UPDATE SET history_id = excluded.history_id, resume_id = 0`, account, id)
+	return err
+}
+
+// ResumeID is the history ID from when a first sync that was cut short began
+// (0: none was): everything cached since is at least that recent.
+func (s *Store) ResumeID(ctx context.Context, account string) (uint64, error) {
+	var id uint64
+	err := s.q.QueryRowContext(ctx, `SELECT resume_id FROM sync_state WHERE account_id = ?`, account).Scan(&id)
+	if errors.Is(notFound(err), ErrNotFound) {
+		return 0, nil
+	}
+	return id, err
+}
+
+func (s *Store) SetResumeID(ctx context.Context, account string, id uint64) error {
+	_, err := s.q.ExecContext(ctx, `INSERT INTO sync_state (account_id, resume_id) VALUES (?, ?)
+		ON CONFLICT (account_id) DO UPDATE SET resume_id = excluded.resume_id`, account, id)
 	return err
 }
 

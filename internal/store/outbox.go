@@ -151,12 +151,31 @@ func (s *Store) PendingCount(ctx context.Context, account string) (int, error) {
 	return n, err
 }
 
-// CompleteOp removes a pushed op, unless it changed while it was being
-// pushed (its version moved on): then the newer change is still to be sent.
+// CompleteOp records that op reached Gmail. When the user changed the message
+// while it was on its way, what's left to push is the difference between what
+// Gmail has now and what the message should have: undoing a change in flight
+// takes a change back.
 func (s *Store) CompleteOp(ctx context.Context, op Op) error {
-	_, err := s.q.ExecContext(ctx, `DELETE FROM outbox WHERE account_id = ? AND message_id = ? AND version = ?`,
-		op.Account, op.MessageID, op.Version)
-	return err
+	return s.InTx(ctx, func(tx *Store) error {
+		cur, err := tx.op(ctx, op.Account, op.MessageID)
+		if err != nil && err != ErrNotFound {
+			return err
+		}
+		if err := tx.DropOp(ctx, op.Account, op.MessageID); err != nil {
+			return err
+		}
+		if cached, err := tx.HasMessage(ctx, op.Account, op.MessageID); err != nil || !cached {
+			return err
+		}
+		return tx.enqueue(ctx, op.Account, op.MessageID,
+			append(minus(cur.Add, op.Add), minus(op.Remove, cur.Remove)...),
+			append(minus(cur.Remove, op.Remove), minus(op.Add, cur.Add)...))
+	})
+}
+
+// minus is a without the labels in b.
+func minus(a, b []string) []string {
+	return slices.DeleteFunc(slices.Clone(a), func(l string) bool { return slices.Contains(b, l) })
 }
 
 // FailOp records a failed attempt; the op stays queued.
