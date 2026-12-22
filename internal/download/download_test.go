@@ -5,7 +5,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -56,5 +58,35 @@ func TestAll(t *testing.T) {
 	}
 	if diff := cmp.Diff([]string{filepath.Join(dir, "a.txt")}, paths); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// A draft names its files on "Attach:" lines: a line break in a name would
+// add a header (Bcc…) to a forward.
+func TestSave_NameIsOneOrdinaryLine(t *testing.T) {
+	dir := t.TempDir()
+
+	for name, want := range map[string]string{
+		"a.pdf\nBcc: eve@x.com": "a.pdfBcc: eve@x.com",
+		" report.pdf ":          "report.pdf",
+		"a\x1b[2Jb\u202e.txt":   "a[2Jb.txt",
+		" \n ":                  "attachment",
+	} {
+		path, err := download.Save(dir, name, []byte("x"))
+		if err != nil || filepath.Base(path) != want {
+			t.Errorf("Save(%q) = %q, %v; want %q", name, path, err, want)
+		}
+	}
+}
+
+func TestSave_ShortensNamesTheDiskWontTake(t *testing.T) {
+	dir := t.TempDir()
+	long := strings.Repeat("é", 200) + ".pdf"
+
+	for range 2 {
+		path, err := download.Save(dir, long, []byte("x"))
+		if err != nil || filepath.Ext(path) != ".pdf" || !utf8.ValidString(path) {
+			t.Errorf("Save = %q, %v", path, err)
+		}
 	}
 }

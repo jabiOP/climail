@@ -96,3 +96,22 @@ func TestLoopLogsRecovery(t *testing.T) {
 		t.Errorf("log:\n%s", out.String())
 	}
 }
+
+// Folders with spaces and characters the file formats or the shell treat specially.
+func TestUnits_QuoteOddPaths(t *testing.T) {
+	dirs := daemon.Dirs{Config: `/home/me/100% "cfg"`, Data: "/home/me/data"}
+
+	unit := daemon.SystemdUnit("/home/me/my apps/climail", "/home/me", dirs).Content
+	for _, want := range []string{`ExecStart="/home/me/my apps/climail" daemon`, `"CLIMAIL_CONFIG_DIR=/home/me/100%% \"cfg\""`} {
+		if !strings.Contains(unit, want) {
+			t.Errorf("unit lacks %s:\n%s", want, unit)
+		}
+	}
+	agent := daemon.LaunchdAgent("/Users/a&b/climail", "/Users/a&b c", dirs)
+	if !strings.Contains(agent.Content, "/Users/a&amp;b/climail") || !strings.Contains(agent.Content, "/Users/a&amp;b c/Library/Logs") {
+		t.Errorf("paths must be XML-escaped:\n%s", agent.Content)
+	}
+	if want := "launchctl load -w '/Users/a&b c/Library/LaunchAgents/com.github.jabiop.climail.plist'"; agent.Enable != want {
+		t.Errorf("Enable = %s, want %s", agent.Enable, want)
+	}
+}

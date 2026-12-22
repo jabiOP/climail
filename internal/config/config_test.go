@@ -190,3 +190,41 @@ func TestLoad_AccountAtLaunch(t *testing.T) {
 		t.Errorf("account_at_launch %q, default %q", c.AccountAtLaunch, config.Default().AccountAtLaunch)
 	}
 }
+
+// However the table and its keys are written, the color replaces the one
+// there: a second key or table would make the file unreadable.
+func TestSetAccountColor_FindsKeysAsTOMLReadsThem(t *testing.T) {
+	for name, before := range map[string]string{
+		"comment after the header": "[account_colors]  # last\n\"all\" = \"tomato\"\n",
+		"spaces in the header":     "[ account_colors ]\n\"all\" = \"tomato\"\n",
+		"quoted header":            "[\"account_colors\"]\n\"all\" = \"tomato\"\n",
+		"bare key":                 "[account_colors]\nall = \"tomato\"\n",
+		"literal key":              "[account_colors]\n'all' = 'tomato'\n",
+		"a longer key first":       "[account_colors]\n\"all@x.com\" = \"sage\"\n\"all\"=\"tomato\"\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := writeConfig(t, before)
+
+			if err := config.SetAccountColor(path, "all", "basil"); err != nil {
+				t.Fatal(err)
+			}
+
+			c, err := config.Load(path)
+			if err != nil || c.AccountColors["all"] != "basil" {
+				got, _ := os.ReadFile(path)
+				t.Errorf("colors %v, %v; file:\n%s", c.AccountColors, err, got)
+			}
+		})
+	}
+}
+
+func TestSetAccountColor_LeavesAFileItCantEdit(t *testing.T) {
+	before := "account_colors = { \"a@b.c\" = \"tomato\" }\n"
+	path := writeConfig(t, before)
+
+	err := config.SetAccountColor(path, "a@b.c", "basil")
+
+	if got, _ := os.ReadFile(path); err == nil || string(got) != before {
+		t.Errorf("err %v, file:\n%s", err, got)
+	}
+}

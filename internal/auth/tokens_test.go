@@ -53,3 +53,25 @@ func TestFallbackStoreUsesFileWhenKeyringFails(t *testing.T) {
 		t.Errorf("Load = %+v, %v", tok, err)
 	}
 }
+
+type unreachableStore struct{ brokenStore }
+
+func (unreachableStore) Delete(string) error { return errors.New("no keyring") }
+
+// On a machine without a keyring, the file is all there is: logging out works.
+func TestFallbackStore_DeletesFromTheFileWithoutAKeyring(t *testing.T) {
+	file := auth.FileStore{Path: filepath.Join(t.TempDir(), "token.json")}
+	s := auth.FallbackStore{Primary: unreachableStore{}, Secondary: file}
+	s.Save("a", &oauth2.Token{AccessToken: "x"})
+
+	if err := s.Delete("a"); err != nil {
+		t.Errorf("Delete: %v", err)
+	}
+
+	if _, err := file.Load("a"); !errors.Is(err, auth.ErrNoToken) {
+		t.Errorf("Load after Delete: %v", err)
+	}
+	if err := s.Delete("a"); err == nil {
+		t.Error("a token only the keyring could hold isn't deleted: want an error")
+	}
+}

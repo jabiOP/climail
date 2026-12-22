@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jabiOP/climail/internal/model"
 )
@@ -37,17 +39,21 @@ func All(ctx context.Context, fetch Fetch, refs []model.AttachmentRef, dir strin
 // a second "report.pdf" becomes "report (1).pdf". The name can't leave dir.
 // On macOS the file is marked as downloaded (see quarantine).
 func Save(dir, name string, data []byte) (string, error) {
-	name = filepath.Base(strings.NewReplacer("/", "_", "\\", "_", "\x00", "").Replace(name))
-	if name == "." || name == "" {
-		name = "attachment"
-	}
+	name = fileName(name)
 	if err := os.MkdirAll(ExpandHome(dir), 0o700); err != nil {
 		return "", err
 	}
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
+	if ext == name || len(ext) > 20 { // ".bashrc", or a dot in a sentence: no extension
+		stem, ext = name, ""
+	}
+	for len(stem)+len(ext) > maxName {
+		_, size := utf8.DecodeLastRuneInString(stem)
+		stem = stem[:len(stem)-size]
+	}
 	for i := 0; ; i++ {
-		candidate := name
+		candidate := stem + ext
 		if i > 0 {
 			candidate = fmt.Sprintf("%s (%d)%s", stem, i, ext)
 		}
@@ -68,6 +74,28 @@ func Save(dir, name string, data []byte) (string, error) {
 		}
 		return path, err
 	}
+}
+
+// maxName leaves room for " (12)" in the 255 bytes a file name can have.
+const maxName = 240
+
+// fileName makes a name from mail one a file can have in any folder: a
+// single line (a forward lists its files in the draft's headers), without
+// what could hide its extension or leave the folder.
+func fileName(name string) string {
+	name = strings.Map(func(r rune) rune {
+		switch {
+		case r == '/' || r == '\\':
+			return '_'
+		case unicode.IsControl(r), r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069: // text direction
+			return -1
+		}
+		return r
+	}, name)
+	if name = strings.TrimSpace(name); name == "" || name == "." || name == ".." {
+		return "attachment"
+	}
+	return name
 }
 
 // ExpandHome turns a leading "~/" into the home folder.

@@ -4,9 +4,18 @@ import (
 	"context"
 	"net/http"
 	"sync"
+	"time"
 
 	"golang.org/x/oauth2"
 )
+
+// TokenTimeout bounds a request for a token: the timeout of the client that
+// wants one doesn't cover it. Tests lower it.
+var TokenTimeout = 30 * time.Second
+
+func withTokenTimeout(ctx context.Context) context.Context {
+	return context.WithValue(ctx, oauth2.HTTPClient, &http.Client{Timeout: TokenTimeout})
+}
 
 // HTTPClient returns a client that adds the account's token to requests and
 // refreshes it when needed, saving refreshed tokens back to the store.
@@ -15,6 +24,7 @@ func HTTPClient(ctx context.Context, cfg *oauth2.Config, store TokenStore, accou
 	if err != nil {
 		return nil, err
 	}
+	ctx = withTokenTimeout(ctx)
 	src := &savingSource{base: cfg.TokenSource(ctx, tok), store: store, account: account, last: tok}
 	return oauth2.NewClient(ctx, oauth2.ReuseTokenSource(tok, src)), nil
 }

@@ -173,39 +173,61 @@ func SetAccountColor(path, account, color string) error {
 		return err
 	}
 	entry := strconv.Quote(account) + " = " + strconv.Quote(color)
-	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
-	if len(data) == 0 {
-		lines = nil
+	var lines []string
+	if len(data) > 0 {
+		lines = strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 	}
-	table, end := -1, len(lines) // the table's header line, and the line after its last entry
+	table, last := -1, -1 // the table's header line, and its last line that isn't blank
 	for i, l := range lines {
-		t := strings.TrimSpace(l)
-		if !strings.HasPrefix(t, "[") {
-			if table >= 0 && end == len(lines) && strings.HasPrefix(t, strconv.Quote(account)) {
-				lines[i] = entry
-				return writeLines(path, lines)
+		line := tomlLine(l)
+		if strings.HasPrefix(strings.TrimSpace(l), "[") {
+			if table >= 0 {
+				break
+			}
+			if _, ok := line["account_colors"].(map[string]any); ok {
+				table, last = i, i
 			}
 			continue
 		}
-		if table >= 0 && end == len(lines) {
-			end = i
+		if table < 0 {
+			continue
 		}
-		if t == "[account_colors]" {
-			table = i
+		if _, ok := line[account]; ok {
+			lines[i] = entry
+			return writeColor(path, lines, account, color)
+		}
+		if strings.TrimSpace(l) != "" {
+			last = i
 		}
 	}
-	if table < 0 && len(lines) == 0 {
-		return writeLines(path, []string{"[account_colors]", entry})
+	switch {
+	case table >= 0:
+		lines = slices.Insert(lines, last+1, entry)
+	case len(lines) == 0:
+		lines = []string{"[account_colors]", entry}
+	default:
+		lines = append(lines, "", "[account_colors]", entry)
 	}
-	if table < 0 {
-		return writeLines(path, append(lines, "", "[account_colors]", entry))
-	}
-	for end > table+1 && strings.TrimSpace(lines[end-1]) == "" { // before the blank lines ending the table
-		end--
-	}
-	return writeLines(path, slices.Insert(lines, end, entry))
+	return writeColor(path, lines, account, color)
 }
 
-func writeLines(path string, lines []string) error {
-	return os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600)
+// tomlLine reads one line of a TOML file by itself: a table's header or a
+// key with its value; nil for anything else.
+func tomlLine(l string) map[string]any {
+	var m map[string]any
+	if toml.Unmarshal([]byte(l), &m) != nil {
+		return nil
+	}
+	return m
+}
+
+// writeColor writes the file, unless it wouldn't read back with the color
+// in it (a table written in a way SetAccountColor doesn't know).
+func writeColor(path string, lines []string, account, color string) error {
+	data := []byte(strings.Join(lines, "\n") + "\n")
+	var c Config
+	if err := toml.Unmarshal(data, &c); err != nil || c.AccountColors[account] != color {
+		return fmt.Errorf("%s: can't edit its account colors: write %q = %q in [account_colors] yourself", path, account, color)
+	}
+	return os.WriteFile(path, data, 0o600)
 }

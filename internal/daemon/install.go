@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"unicode"
 )
 
 const label = "com.github.jabiop.climail"
@@ -46,13 +47,13 @@ After=network-online.target
 
 [Service]
 ExecStart=%s daemon
-Environment="CLIMAIL_CONFIG_DIR=%s" "CLIMAIL_DATA_DIR=%s"
+Environment=%s %s
 Restart=on-failure
 RestartSec=30
 
 [Install]
 WantedBy=default.target
-`, exe, dirs.Config, dirs.Data),
+`, systemdQuote(exe), systemdQuote("CLIMAIL_CONFIG_DIR="+dirs.Config), systemdQuote("CLIMAIL_DATA_DIR="+dirs.Data)),
 		Enable:  "systemctl --user daemon-reload && systemctl --user enable --now climail.service",
 		Disable: "systemctl --user disable --now climail.service",
 		Restart: "systemctl --user daemon-reload && systemctl --user restart climail.service",
@@ -62,6 +63,7 @@ WantedBy=default.target
 func LaunchdAgent(exe, home string, dirs Dirs) Unit {
 	path := filepath.Join(home, "Library", "LaunchAgents", label+".plist")
 	logFile := filepath.Join(home, "Library", "Logs", "climail.log")
+	arg := shellQuote(path)
 	return Unit{
 		Path: path,
 		Content: fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
@@ -79,11 +81,27 @@ func LaunchdAgent(exe, home string, dirs Dirs) Unit {
 	<key>StandardErrorPath</key><string>%s</string>
 </dict>
 </plist>
-`, label, exe, xmlText(dirs.Config), xmlText(dirs.Data), logFile),
-		Enable:  "launchctl load -w " + path,
-		Disable: "launchctl unload -w " + path,
-		Restart: "launchctl unload " + path + " 2>/dev/null; launchctl load -w " + path,
+`, label, xmlText(exe), xmlText(dirs.Config), xmlText(dirs.Data), xmlText(logFile)),
+		Enable:  "launchctl load -w " + arg,
+		Disable: "launchctl unload -w " + arg,
+		Restart: "launchctl unload " + arg + " 2>/dev/null; launchctl load -w " + arg,
 	}
+}
+
+// systemdQuote makes s one word of a unit file: spaces, quotes and systemd's
+// "%" codes in it stand for themselves.
+func systemdQuote(s string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%").Replace(s) + `"`
+}
+
+// shellQuote makes s one word of a shell command.
+func shellQuote(s string) string {
+	if strings.IndexFunc(s, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("/._-", r)
+	}) < 0 {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func xmlText(s string) string {
