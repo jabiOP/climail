@@ -42,7 +42,7 @@ func (s *Service) Threads(ctx context.Context, account string, v store.View, lim
 		}
 		all = append(all, threads...)
 	}
-	slices.SortStableFunc(all, func(a, b model.Thread) int { return b.Latest().Date.Compare(a.Latest().Date) })
+	slices.SortStableFunc(all, func(a, b model.Thread) int { return b.Listed.Compare(a.Listed) })
 	return all[min(offset, len(all)):min(offset+limit, len(all))], nil
 }
 
@@ -129,6 +129,27 @@ func (s *Service) Undo(ctx context.Context, u Undo) error {
 		}
 		return nil
 	})
+}
+
+// Unread counts the unread conversations of any mailbox or label, in every
+// account for AllAccounts (Mailbox.Unread is only for those Gmail counts).
+func (s *Service) Unread(ctx context.Context, account, label string) (int, error) {
+	accounts := []string{account}
+	if account == AllAccounts {
+		var err error
+		if accounts, err = s.store.Accounts(ctx); err != nil {
+			return 0, err
+		}
+	}
+	n := 0
+	for _, a := range accounts {
+		counts, err := s.store.UnreadCounts(ctx, a)
+		if err != nil {
+			return 0, err
+		}
+		n += counts[label]
+	}
+	return n, nil
 }
 
 // Mailbox is one entry of the label list: a system mailbox or a user label.
@@ -328,9 +349,13 @@ func (s *Service) Unsend(ctx context.Context, u Unsend, now time.Time) error {
 }
 
 // SendNow stops holding a mail, so the next sync sends it (when the TUI
-// quits before its delay is over). Nothing happens if it's gone already.
-func (s *Service) SendNow(ctx context.Context, u Unsend) error {
-	return s.store.ReleaseSend(ctx, u.account, u.id)
+// quits before its delay is over). waiting is false if it's gone already.
+func (s *Service) SendNow(ctx context.Context, u Unsend) (waiting bool, err error) {
+	err = s.store.ReleaseSend(ctx, u.account, u.id)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // queue queues raw, taking the draft it continues out of the cached Drafts
@@ -457,9 +482,24 @@ func (s *Service) resolveFrom(ctx context.Context, d compose.Draft) (compose.Dra
 	}
 	type sender struct{ account, email string }
 	var all []sender
+	// An address several accounts send from: the draft's own account, else the one it belongs to.
+	slices.SortStableFunc(accounts, func(a, b string) int {
+		rank := func(account string) int {
+			switch {
+			case account == d.Account:
+				return 0
+			case strings.EqualFold(account, d.From):
+				return 1
+			}
+			return 2
+		}
+		return rank(a) - rank(b)
+	})
 	for _, a := range accounts {
 		for _, e := range s.SendAs(ctx, a) {
-			all = append(all, sender{a, e})
+			if !slices.ContainsFunc(all, func(c sender) bool { return strings.EqualFold(c.email, e) }) {
+				all = append(all, sender{a, e})
+			}
 		}
 	}
 	var found []sender

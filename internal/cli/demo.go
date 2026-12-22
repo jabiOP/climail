@@ -44,8 +44,10 @@ func newDemoCmd(app *App) *cobra.Command {
 				fakes[mb.Account] = f
 			}
 			gmailtest.Connect(all...) // mail between the demo accounts arrives
+			cfg := app.Config
+			cfg.AccountAtLaunch = "" // the demo has other accounts
 			d := &App{
-				Paths: config.Paths{ConfigDir: dir, DataDir: dir}, Config: app.Config, Now: app.Now,
+				Paths: config.Paths{ConfigDir: dir, DataDir: dir}, Config: cfg, Now: app.Now,
 				Stdin: app.Stdin, Stdout: app.Stdout, Stderr: app.Stderr, IsTTY: app.IsTTY,
 				Remote:  func(_ context.Context, account string) (syncer.Remote, error) { return fakes[account], nil },
 				OpenURL: app.OpenURL, Edit: app.Edit,

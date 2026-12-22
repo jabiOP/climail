@@ -25,7 +25,7 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if !ok || row < 0 || row >= m.listRows() {
 		return m, nil // the frame and the status bar
 	}
-	m.message, m.isError = "", false
+	m.message, m.isError, m.pending = "", false, ""
 	switch msg.Button {
 	case tea.MouseButtonWheelDown, tea.MouseButtonWheelUp:
 		n := 1

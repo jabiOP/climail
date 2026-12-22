@@ -124,7 +124,7 @@ func Threads(w io.Writer, mode Mode, threads []model.Thread, now time.Time) erro
 				unread = 1
 			}
 			_, err = fmt.Fprintf(w, "%s\t%s\t%d\t%s\t%s\t%d\n", t.ID, latest.Date.In(now.Location()).Format(time.RFC3339),
-				unread, tsvField(Senders(t)), tsvField(t.Subject()), len(t.Messages))
+				unread, OneLine(Senders(t)), OneLine(t.Subject()), len(t.Messages))
 		default:
 			mark := " "
 			if t.Unread() {
@@ -135,7 +135,7 @@ func Threads(w io.Writer, mode Mode, threads []model.Thread, now time.Time) erro
 				from += fmt.Sprintf(" (%d)", n)
 			}
 			_, err = fmt.Fprintf(w, "%s %-10s  %-24s  %s  [%s]\n", mark, ShortDate(latest.Date, now),
-				clip(from, 24), Subject(t.Subject()), t.ID)
+				clip(OneLine(from), 24), OneLine(Subject(t.Subject())), t.ID)
 		}
 		if err != nil {
 			return err
@@ -152,7 +152,9 @@ func Subject(s string) string {
 	return s
 }
 
-func tsvField(s string) string { return strings.NewReplacer("\t", " ", "\n", " ").Replace(s) }
+// OneLine is s without the tabs and line breaks that would split a list's
+// line, or its columns.
+func OneLine(s string) string { return strings.NewReplacer("\t", " ", "\n", " ", "\r", " ").Replace(s) }
 
 func clip(s string, n int) string {
 	r := []rune(s)

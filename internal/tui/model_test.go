@@ -414,7 +414,7 @@ func TestAccounts_AllInOneInbox(t *testing.T) {
 		t.Fatalf("all %v, accounts listed %v", m.all, accounts)
 	}
 	for i := 1; i < len(m.threads); i++ {
-		if m.threads[i].Latest().Date.After(m.threads[i-1].Latest().Date) {
+		if m.threads[i].Listed.After(m.threads[i-1].Listed) {
 			t.Errorf("not newest first at %d", i)
 		}
 	}
@@ -726,6 +726,7 @@ func TestSync_ShowsHowTheDownloadGoes(t *testing.T) {
 	if !strings.Contains(f.view(), "downloading 120/300") {
 		t.Errorf("no progress shown:\n%s", f.view())
 	}
+	f.send(syncDoneMsg{})
 	f.keys("s") // a sync that reports through the channel, then ends
 	if strings.Contains(f.view(), "downloading") {
 		t.Errorf("progress still shown after the sync ended:\n%s", f.view())
@@ -1960,7 +1961,7 @@ func TestSendDelay_QuittingSendsHeldMailNow(t *testing.T) {
 	f.editDraft(func(old string) string { return strings.Replace(old, "\n\n", "\n\nWill do!", 1) })
 	f.keys("y")
 
-	if err := f.model().releaseHeld(context.Background()); err != nil {
+	if err := f.model().flushHeld(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 

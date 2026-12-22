@@ -11,16 +11,20 @@ import (
 	"github.com/jabiOP/climail/internal/store"
 )
 
-// searchMax is how many conversations a Gmail search brings back.
+// searchMax is how many conversations a Gmail search brings back in the TUI.
 const searchMax = 100
 
 // Search asks Gmail, fetches matches not cached yet, and returns their IDs in Gmail's order.
 func (a *App) Search(ctx context.Context, account, query string) ([]string, error) {
+	return a.searchUpTo(ctx, account, query, searchMax)
+}
+
+func (a *App) searchUpTo(ctx context.Context, account, query string, max int) ([]string, error) {
 	e, err := a.engine(ctx, account)
 	if err != nil {
 		return nil, err
 	}
-	return e.Search(ctx, query, searchMax)
+	return e.Search(ctx, query, max)
 }
 
 func newSearchCmd(app *App) *cobra.Command {
@@ -47,6 +51,9 @@ instead, for messages containing all the words.`,
 			if err != nil {
 				return usageError{err}
 			}
+			if limit < 1 {
+				return usageError{errors.New("--limit must be at least 1")}
+			}
 			acct, err := app.Account(ctx, account)
 			if err != nil {
 				return err
@@ -63,11 +70,11 @@ instead, for messages containing all the words.`,
 				}
 				return output.Threads(app.Stdout, mode, threads, app.Now())
 			}
-			ids, err := app.Search(ctx, acct, query)
+			ids, err := app.searchUpTo(ctx, acct, query, limit)
 			if err != nil {
 				return err
 			}
-			threads, err := svc.ThreadsByID(ctx, acct, ids[:min(limit, len(ids))])
+			threads, err := svc.ThreadsByID(ctx, acct, ids)
 			if err != nil {
 				return err
 			}

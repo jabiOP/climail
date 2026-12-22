@@ -75,7 +75,7 @@ Commands (`climail COMMAND --help` for details):
 ```text
 climail auth setup FILE | login | status | logout ACCOUNT
 climail sync [--full] [-a ACCOUNT]          sync every account, or one
-climail daemon [install|uninstall|restart]  sync in the background
+climail daemon [install|uninstall|restart]  sync in the background (uninstall stops it too)
 climail labels [-a ACCOUNT]                 mailboxes and labels, with unread counts
 climail list [LABEL] [-q WORDS] [-n N]      conversations, newest first (default: Inbox)
 climail show ID                             a conversation as plain text

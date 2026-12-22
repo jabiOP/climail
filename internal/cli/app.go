@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jabiOP/climail/internal/auth"
 	"github.com/jabiOP/climail/internal/config"
 	"github.com/jabiOP/climail/internal/service"
 	"github.com/jabiOP/climail/internal/store"
@@ -128,6 +129,25 @@ func (a *App) engine(ctx context.Context, account string) (*syncer.Engine, error
 // process is already syncing, in which case ran is false and that's fine.
 // progress, if set, hears how a first sync's download goes.
 func (a *App) SyncNow(ctx context.Context, progress func(account string, done, total int), accounts ...string) (ran bool, err error) {
+	return a.sync(ctx, false, progress, accounts...)
+}
+
+// syncWaiting is SyncNow, but waits for another process's sync to finish
+// first, for as long as ctx allows. full downloads recent mail again.
+func (a *App) syncWaiting(ctx context.Context, full bool, progress func(account string, done, total int), accounts ...string) (ran bool, err error) {
+	for {
+		if ran, err = a.sync(ctx, full, progress, accounts...); ran || err != nil {
+			return ran, err
+		}
+		select {
+		case <-ctx.Done():
+			return false, nil
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
+func (a *App) sync(ctx context.Context, full bool, progress func(account string, done, total int), accounts ...string) (ran bool, err error) {
 	if len(accounts) == 0 {
 		if accounts, err = a.Accounts(ctx); err != nil {
 			return false, err
@@ -137,6 +157,9 @@ func (a *App) SyncNow(ctx context.Context, progress func(account string, done, t
 		var errs []error
 		for _, account := range accounts {
 			e, err := a.engine(ctx, account)
+			if err == nil && full {
+				err = a.store.SetHistoryID(ctx, account, 0)
+			}
 			if err == nil {
 				if progress != nil {
 					e.Progress = func(done, total int) { progress(account, done, total) }
@@ -165,6 +188,14 @@ func (a *App) RefreshIfStale(ctx context.Context, account string, offline bool) 
 	defer cancel()
 	if _, err := a.SyncNow(ctx, nil, account); err != nil {
 		fmt.Fprintf(a.Stderr, "climail: warning: sync failed, showing local data: %v\n", err)
+		a.hintLogin(err)
+	}
+}
+
+// hintLogin says what to do about an expired login.
+func (a *App) hintLogin(err error) {
+	if auth.LoginExpired(err) {
+		fmt.Fprintln(a.Stderr, "climail:", auth.LoginExpiredHint)
 	}
 }
 
@@ -176,14 +207,7 @@ func (a *App) PushAfterWrite(ctx context.Context, account string, offline bool) 
 	}
 	ctx, cancel := context.WithTimeout(ctx, a.Config.SyncTimeout.Duration)
 	defer cancel()
-	ran, err := a.SyncNow(ctx, nil, account)
-	for !ran && err == nil && ctx.Err() == nil { // another process is syncing: wait for it, then push
-		select {
-		case <-ctx.Done():
-		case <-time.After(200 * time.Millisecond):
-			ran, err = a.SyncNow(ctx, nil, account)
-		}
-	}
+	ran, err := a.syncWaiting(ctx, false, nil, account)
 	switch {
 	case !ran && err == nil:
 		fmt.Fprintln(a.Stderr, "climail: warning: saved here; another sync is busy, so it goes with the next one")
@@ -193,4 +217,5 @@ func (a *App) PushAfterWrite(ctx context.Context, account string, offline bool) 
 	default:
 		fmt.Fprintf(a.Stderr, "climail: warning: saved here; not sent to Gmail yet (it goes with the next sync): %v\n", err)
 	}
+	a.hintLogin(err)
 }

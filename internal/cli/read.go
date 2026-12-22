@@ -183,7 +183,11 @@ with it, any label as ` + "`climail labels`" + ` shows it.`,
 			if err != nil {
 				return usageError{err}
 			}
-			fmt.Fprintln(app.Stdout, box.Unread)
+			n, err := svc.Unread(ctx, acct, box.ID)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(app.Stdout, n)
 			return nil
 		},
 	}

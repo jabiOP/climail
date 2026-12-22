@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -83,7 +82,7 @@ func (a *App) ViewHTML(ctx context.Context, account, messageID string) (string, 
 	for _, i := range sent.InlineImages() { // pictures pasted in, embedded in the page
 		att := sent.Attachments[i]
 		if data, err := fetch(ctx, messageID, i); err == nil { // else that picture is missing
-			html = strings.ReplaceAll(html, "cid:"+att.ContentID, "data:"+att.MimeType+";base64,"+base64.StdEncoding.EncodeToString(data))
+			html = model.ReplaceInline(html, att.ContentID, "data:"+att.MimeType+";base64,"+base64.StdEncoding.EncodeToString(data))
 		}
 	}
 	dir := a.Paths.OpenDir()
@@ -136,7 +135,7 @@ func newAttachmentsCmd(app *App) *cobra.Command {
 				from[m.ID] = m.From.Short()
 			}
 			for i, r := range t.Attachments() {
-				fmt.Fprintf(app.Stdout, "%d\t%s\t%s\t%s\n", i+1, r.Filename, output.Size(r.Size), from[r.MessageID])
+				fmt.Fprintf(app.Stdout, "%d\t%s\t%s\t%s\n", i+1, output.OneLine(r.Filename), output.Size(r.Size), output.OneLine(from[r.MessageID]))
 			}
 			return nil
 		},

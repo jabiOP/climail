@@ -3,10 +3,13 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/oauth2"
 
 	"github.com/jabiOP/climail/internal/cli"
 	"github.com/jabiOP/climail/internal/config"
@@ -347,5 +350,60 @@ func TestViewHTML_WritesAPrivatePageWithoutScripts(t *testing.T) {
 	}
 	if _, err := h.app.ViewHTML(context.Background(), work, "p1"); err == nil || !strings.Contains(err.Error(), "plain text") {
 		t.Errorf("plain-text message: err = %v", err)
+	}
+}
+
+func TestSearch_Limit(t *testing.T) {
+	h := newHarness(t, work)
+	for i := range 120 {
+		id := fmt.Sprintf("t%03d", i)
+		h.gmail[work].Deliver(msg(id+"m", id, "Report", i, "INBOX"))
+	}
+
+	if out := h.mustRun("search", "report", "-n", "110"); strings.Count(out, "\n") != 110 {
+		t.Errorf("%d results, want 110", strings.Count(out, "\n"))
+	}
+	if _, errOut, code := h.run("search", "report", "-n", "-1"); code != 2 {
+		t.Errorf("-n -1: exit %d, %q; want a usage error", code, errOut)
+	}
+}
+
+func TestCount_MailboxesWithoutACountInTheList(t *testing.T) {
+	h := newHarness(t, work)
+	h.gmail[work].Deliver(msg("a1", "a", "Hello", 30, "INBOX", "STARRED", "UNREAD"))
+
+	if out := h.mustRun("count", "starred"); out != "1\n" {
+		t.Errorf("count starred = %q, want 1", out)
+	}
+}
+
+func TestExpiredLogin_SaysWhatToDo(t *testing.T) {
+	h := newHarness(t, work)
+	h.app.Remote = func(context.Context, string) (syncer.Remote, error) {
+		return nil, &oauth2.RetrieveError{ErrorCode: "invalid_grant"}
+	}
+
+	for _, args := range [][]string{{"sync"}, {"list"}} {
+		if _, errOut, _ := h.run(args...); !strings.Contains(errOut, "climail auth login") {
+			t.Errorf("%v: stderr %q", args, errOut)
+		}
+	}
+}
+
+func TestSyncFull_WaitsForAnotherSync(t *testing.T) {
+	h := newHarness(t, work)
+	h.gmail[work].Deliver(msg("a1", "a", "Hello", 30, "INBOX"))
+	h.mustRun("sync")
+	unlock, ok, err := syncer.TryLock(h.app.Paths.LockFile())
+	if !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	before := h.gmail[work].Calls("Thread")
+	time.AfterFunc(300*time.Millisecond, unlock)
+
+	h.mustRun("sync", "--full")
+
+	if h.gmail[work].Calls("Thread") == before {
+		t.Error("nothing was downloaded again")
 	}
 }

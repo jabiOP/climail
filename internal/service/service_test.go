@@ -378,3 +378,57 @@ func TestSigned_AddsTheSendersGmailSignature(t *testing.T) {
 		}
 	}
 }
+
+// Like one account's list: by the newest message in the mailbox, not by a
+// newer one of the conversation that isn't in it.
+func TestThreads_AllAccountsSortsByWhatTheMailboxHolds(t *testing.T) {
+	svc, st := setup(t, msg("a1", "a", 0, "INBOX"), msg("a2", "a", 30, "SENT"), other(msg("b1", "b", 10, "INBOX")))
+	st.EnsureAccount(ctx, "me@other.example")
+
+	threads, err := svc.Threads(ctx, service.AllAccounts, store.View{Label: model.Inbox}, 10, 0)
+
+	if err != nil || len(threads) != 2 || threads[0].ID != "b" {
+		t.Errorf("threads %+v, %v; want b first", threads, err)
+	}
+}
+
+func TestUnread_AnyMailbox(t *testing.T) {
+	svc, st := setup(t, msg("a1", "a", 0, "STARRED", "UNREAD"), other(msg("b1", "b", 1, "STARRED", "UNREAD")))
+	st.EnsureAccount(ctx, "me@other.example")
+
+	if n, err := svc.Unread(ctx, service.AllAccounts, model.Starred); n != 2 || err != nil {
+		t.Errorf("all accounts: %d, %v; want 2", n, err)
+	}
+	if n, err := svc.Unread(ctx, acct, model.Starred); n != 1 || err != nil {
+		t.Errorf("one account: %d, %v; want 1", n, err)
+	}
+}
+
+func TestPrepare_FromAnAddressSeveralAccountsHave(t *testing.T) {
+	svc, st := setup(t)
+	st.EnsureAccount(ctx, "me@other.example")
+	alias := model.SendAs{Email: "team@example.com"}
+	st.ReplaceSendAs(ctx, acct, []model.SendAs{{Email: acct}, alias})
+	st.ReplaceSendAs(ctx, "me@other.example", []model.SendAs{{Email: "me@other.example"}, alias})
+
+	for _, from := range []string{"team@example.com", "team"} {
+		d, err := svc.Prepare(ctx, compose.Draft{Account: "me@other.example", ThreadID: "t", From: from, To: "bob@example.com", Body: "x"})
+		if err != nil || d.Account != "me@other.example" || d.From != "team@example.com" {
+			t.Errorf("From %q: account %q, from %q, %v; want the draft's own account", from, d.Account, d.From, err)
+		}
+	}
+}
+
+func TestSendNow_AlreadySent(t *testing.T) {
+	svc, st := setup(t)
+	u, err := svc.SendAfter(ctx, compose.Draft{Account: acct, To: "bob@example.com", Body: "x"}, time.Now(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ := st.Outgoing(ctx, acct)
+	st.DeleteSend(ctx, acct, out[0].ID)
+
+	if waiting, err := svc.SendNow(ctx, u); waiting || err != nil {
+		t.Errorf("SendNow = %v, %v, want nothing to do", waiting, err)
+	}
+}

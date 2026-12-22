@@ -44,7 +44,7 @@ type sentMsg struct {
 	summary string
 	from    string // the account it goes from
 	saving  bool
-	path    string    // the draft file, kept when saving failed
+	path    string    // the draft file, kept when sending or saving failed; "" for none
 	held    *heldMail // sent with a delay: u can take it back
 	err     error
 }
@@ -73,7 +73,7 @@ func (m Model) edited(msg editedMsg) (tea.Model, tea.Cmd) {
 	}
 	if msg.err != nil {
 		m.composing = nil
-		m.message, m.isError = "editor: "+msg.err.Error()+" (set $EDITOR to the one you use)", true
+		m.message, m.isError = "editor: "+msg.err.Error()+" (set $EDITOR to the one you use). The draft is in "+c.path, true
 		return m, nil
 	}
 	text, err := os.ReadFile(c.path)
@@ -118,7 +118,7 @@ func (m Model) composeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if err == nil {
 				os.Remove(path)
 			}
-			msg := sentMsg{summary: d.Summary(), from: d.Sender(), err: err}
+			msg := sentMsg{summary: d.Summary(), from: d.Sender(), path: path, err: err}
 			if err == nil && delay > 0 {
 				msg.held = &heldMail{u, d}
 			}
@@ -140,16 +140,21 @@ func (m Model) composeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.message = "Not saved. The draft is in " + c.path
 			return m, nil
 		}
-		svc, ctx, now, d, path := m.deps.Service, m.ctx, m.deps.Now(), c.draft, c.path
-		return m, func() tea.Msg {
-			err := svc.SaveDraft(ctx, d, now)
-			if err == nil {
-				os.Remove(path)
-			}
-			return sentMsg{saving: true, path: path, err: err}
-		}
+		return m, m.saveDraft(c.draft, c.path)
 	}
 	return m, nil
+}
+
+// saveDraft saves a draft in Gmail's Drafts, and removes its file at path, if any.
+func (m Model) saveDraft(d compose.Draft, path string) tea.Cmd {
+	svc, ctx, now := m.deps.Service, m.ctx, m.deps.Now()
+	return func() tea.Msg {
+		err := svc.SaveDraft(ctx, d, now)
+		if err == nil && path != "" {
+			os.Remove(path)
+		}
+		return sentMsg{saving: true, path: path, err: err}
+	}
 }
 
 // composePrompt is the status bar's question after editing.

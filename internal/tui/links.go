@@ -11,9 +11,11 @@ import (
 	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/jabiOP/climail/internal/compose"
 )
 
-var bareURL = regexp.MustCompile(`https?://[^\s<>"'()\[\]{}]+`)
+var bareURL = regexp.MustCompile(`https?://[^\s<>"\[\]{}]+`)
 
 // linksIn are a message's web links: the footnotes HTML mail's links become,
 // in their numbers' order, else the URLs written in its text, once each.
@@ -22,15 +24,14 @@ func linksIn(body string) []string {
 	var notes, bare []string
 	for _, l := range strings.Split(body, "\n") {
 		if l = strings.TrimSpace(l); isFootnote(l) {
-			_, u, _ := strings.Cut(l, " ")
-			notes = append(notes, u)
+			notes = append(notes, strings.Fields(l)[1])
 		}
 	}
 	if len(notes) > 0 {
 		return notes
 	}
 	for _, u := range bareURL.FindAllString(body, -1) {
-		if u = strings.TrimRight(u, ".,;:!?"); !slices.Contains(bare, u) {
+		if u = compose.TrimURL(u); !slices.Contains(bare, u) {
 			bare = append(bare, u)
 		}
 	}

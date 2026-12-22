@@ -91,8 +91,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.deps.Sync == nil {
 			return m, nil
 		}
-		m.syncing = true
-		return m, m.syncCmd()
+		return m, m.startSync()
 	case key.Matches(msg, keys.Search):
 		m.searching = true
 		m.input.SetValue(m.search)
@@ -109,6 +108,9 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case key.Matches(msg, keys.Compose):
+		if len(m.accounts) == 0 { // before the first load
+			return m, nil
+		}
 		from := m.account
 		if m.all {
 			from = m.accounts[0] // the default account, as in the CLI
@@ -342,7 +344,7 @@ func (m Model) act(a service.Action) (tea.Model, tea.Cmd) {
 	case m.reading() && a.Leaves:
 		m.dropTogether(threadKey(targets[0]))
 	case m.focus == paneReader && a.Leaves:
-		m.openOnLoad = true
+		m.leaving = threadKey(targets[0])
 	}
 	m.selected = map[string]bool{}
 	cmd := m.apply(targets, a, true)
@@ -366,7 +368,7 @@ func (m Model) openInBrowser(t model.Thread) tea.Cmd {
 // openMailboxInBrowser opens the mailbox (or search) shown in Gmail on the web:
 // with All accounts, the current conversation's account's, else the first account's.
 func (m Model) openMailboxInBrowser() tea.Cmd {
-	if m.deps.OpenURL == nil {
+	if m.deps.OpenURL == nil || len(m.accounts) == 0 {
 		return nil
 	}
 	account := m.account
@@ -593,7 +595,7 @@ func (m Model) moveTo(i int) Model {
 // moveBy moves the list cursor, loading more conversations near the end.
 func (m Model) moveBy(n int) (tea.Model, tea.Cmd) {
 	m = m.moveTo(m.cursor + n)
-	if m.cursor >= len(m.threads)-m.listRows() && len(m.threads) == m.limit {
+	if m.cursor >= len(m.threads)-m.listRows() && len(m.threads) >= m.limit {
 		m.limit += pageSize
 		return m, m.load()
 	}
@@ -686,8 +688,6 @@ func (m Model) readerKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// scrollBy scrolls the reader. Read together, the conversation at the top is
-// current, and the last one can be scrolled to the top.
 // scrollOrPoint scrolls the reader a line, or, when it can't scroll that
 // way, moves ▶ to the next or previous message.
 func (m *Model) scrollOrPoint(n int) {
@@ -698,6 +698,17 @@ func (m *Model) scrollOrPoint(n int) {
 	}
 }
 
+// clampScroll keeps the reader on its text after it changed (a resize, a load).
+func (m *Model) clampScroll() {
+	if m.reading() {
+		m.showTogether(m.togetherAt())
+	} else if n := len(m.readerLines(m.readerWidth())); m.scroll >= n {
+		m.scroll = max(n-m.listRows(), 0)
+	}
+}
+
+// scrollBy scrolls the reader. Read together, the conversation at the top is
+// current, and the last one can be scrolled to the top.
 func (m *Model) scrollBy(n int) {
 	w := m.readerWidth()
 	end := len(m.readerLines(w)) - m.listRows()
