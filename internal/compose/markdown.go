@@ -14,6 +14,7 @@ import (
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/renderer"
 	gmhtml "github.com/yuin/goldmark/renderer/html"
+	gmtext "github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
 
 	"github.com/jabiOP/climail/internal/model"
@@ -32,7 +33,8 @@ var markdown = goldmark.New(
 			return t == reflect.TypeOf(parser.NewSetextHeadingParser()) || t == reflect.TypeOf(parser.NewHTMLBlockParser())
 		})...),
 		parser.WithInlineParsers(parser.DefaultInlineParsers()...),
-		parser.WithParagraphTransformers(parser.DefaultParagraphTransformers()...))),
+		parser.WithParagraphTransformers(parser.DefaultParagraphTransformers()...),
+		parser.WithASTTransformers(util.Prioritized(unusedReferences{}, 100)))),
 	goldmark.WithExtensions(extension.Strikethrough, extension.Linkify),
 	goldmark.WithRendererOptions(gmhtml.WithHardWraps(),
 		renderer.WithNodeRenderers(util.Prioritized(literalHTML{}, 100))),
@@ -55,6 +57,7 @@ func HTML(body string) (string, error) {
 type literalHTML struct{}
 
 func (literalHTML) RegisterFuncs(r renderer.NodeRendererFuncRegisterer) {
+	r.Register(ast.KindLinkReferenceDefinition, renderReference)
 	r.Register(ast.KindAutoLink, func(w util.BufWriter, src []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
@@ -82,6 +85,67 @@ func (literalHTML) RegisterFuncs(r renderer.NodeRendererFuncRegisterer) {
 		}
 		return ast.WalkSkipChildren, nil
 	})
+}
+
+// unusedReferences marks the link definitions ("[a]: https://…") that no link
+// uses. Markdown leaves definitions out: a link carries the address of the one
+// it uses, but another, typed as a footnote, would vanish from the mail.
+type unusedReferences struct{}
+
+const unusedAttr = "unused"
+
+func (unusedReferences) Transform(doc *ast.Document, _ gmtext.Reader, _ parser.Context) {
+	used := map[string]bool{}
+	var defs []*ast.LinkReferenceDefinition
+	ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		var ref *ast.ReferenceLink
+		switch n := n.(type) {
+		case *ast.Link:
+			ref = n.Reference
+		case *ast.Image:
+			ref = n.Reference
+		case *ast.LinkReferenceDefinition:
+			defs = append(defs, n)
+		}
+		if ref != nil {
+			used[util.ToLinkReference(ref.Value)] = true
+		}
+		return ast.WalkContinue, nil
+	})
+	for _, d := range defs {
+		if !used[util.ToLinkReference(d.Label)] {
+			d.SetAttributeString(unusedAttr, true)
+		}
+	}
+}
+
+// renderReference shows an unused definition as typed; those on lines
+// following each other share a paragraph.
+func renderReference(w util.BufWriter, src []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
+	unused := func(n ast.Node) bool {
+		if n == nil || n.Kind() != ast.KindLinkReferenceDefinition {
+			return false
+		}
+		_, ok := n.AttributeString(unusedAttr)
+		return ok
+	}
+	if !entering || !unused(n) {
+		return ast.WalkSkipChildren, nil
+	}
+	if unused(n.PreviousSibling()) && !n.HasBlankPreviousLines() {
+		w.WriteString("<br>\n")
+	} else {
+		w.WriteString("<p>")
+	}
+	typed := strings.TrimSpace(string(n.Lines().Value(src)))
+	w.WriteString(strings.ReplaceAll(linkify(typed), "\n", "<br>\n"))
+	if next := n.NextSibling(); !unused(next) || next.HasBlankPreviousLines() {
+		w.WriteString("</p>\n")
+	}
+	return ast.WalkSkipChildren, nil
 }
 
 // bracketed reports whether a link was typed in angle brackets: the source

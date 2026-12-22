@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -106,4 +107,33 @@ func ExpandHome(path string) string {
 		}
 	}
 	return path
+}
+
+// Prune removes the files and folders in dir that nothing changed since
+// before; a missing dir is fine. A file edited after it was opened counts from
+// that edit.
+func Prune(dir string, before time.Time) error {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	for _, e := range entries {
+		path, recent := filepath.Join(dir, e.Name()), false
+		werr := filepath.WalkDir(path, func(_ string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			info, err := d.Info()
+			if err == nil && !info.ModTime().Before(before) {
+				recent = true
+				return fs.SkipAll
+			}
+			return err
+		})
+		if werr == nil && !recent {
+			werr = os.RemoveAll(path)
+		}
+		err = errors.Join(err, werr)
+	}
+	return err
 }

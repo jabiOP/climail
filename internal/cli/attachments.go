@@ -108,8 +108,20 @@ func (a *App) forwardFiles(ctx context.Context, account string, msg model.Messag
 	return a.Download(ctx, account, refs, dir)
 }
 
+// keepOpened is how many days files opened or forwarded stay in the data
+// folder: long enough for a draft left open, or an attachment still edited.
+const keepOpened = 30
+
+// pruneOpened removes the older ones. That failing must not stop the command.
+func (a *App) pruneOpened() {
+	if err := download.Prune(a.Paths.OpenDir(), a.Now().AddDate(0, 0, -keepOpened)); err != nil {
+		fmt.Fprintln(a.Stderr, "climail: warning: couldn't remove old opened files:", err)
+	}
+}
+
 // composeDir is a new folder for the files of a reply or forward.
 func (a *App) composeDir(prefix string) string {
+	a.pruneOpened()
 	return filepath.Join(a.Paths.OpenDir(), prefix+a.Now().Format("20060102-150405.000"))
 }
 

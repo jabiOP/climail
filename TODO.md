@@ -67,8 +67,6 @@ Last updated: 2026-12-22
 - The fixes of 2026-12-22 (a send in progress outliving a cancelled sync, longer time limits for mail with files, mail
   moved to the Inbox elsewhere being fetched, `daemon uninstall` stopping the daemon) were tested on the fake Gmail and
   local servers only, not on a real account or on macOS.
-- Messages opened or forwarded leave their files in the data folder's `opened/`: nothing removes them.
-- In Markdown, link reference definitions (`[a]: https://…`) are left out of the mail, as CommonMark says.
 
 ## Decisions
 

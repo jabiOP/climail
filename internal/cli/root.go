@@ -128,6 +128,7 @@ func NewRootCmd(app *App) *cobra.Command {
 					return fmt.Errorf("account_at_launch: %w", err)
 				}
 			}
+			app.pruneOpened()
 			return tui.Run(cmd.Context(), d)
 		},
 	}

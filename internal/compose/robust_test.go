@@ -157,3 +157,22 @@ func TestMarkdownFromHTML_NestedListUnderANumberedOne(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// Markdown drops link definitions. One a link uses is in that link; the rest
+// (footnotes, mostly) must not vanish from the mail.
+func TestHTML_UnusedLinkDefinitionsStay(t *testing.T) {
+	for body, want := range map[string]string{
+		"See below.\n\n[1]: https://x.com/a\n[2]: https://x.com/b": `<p>See below.</p>
+<p>[1]: <a href="https://x.com/a">https://x.com/a</a><br>
+[2]: <a href="https://x.com/b">https://x.com/b</a></p>`,
+		"[1]: https://x.com/a\n\n[2]: https://x.com/b \"<b>\"": `<p>[1]: <a href="https://x.com/a">https://x.com/a</a></p>
+<p>[2]: <a href="https://x.com/b">https://x.com/b</a> &#34;&lt;b&gt;&#34;</p>`,
+		"[TODO]: call\nSam":                      "<p>[TODO]: call</p>\n<p>Sam</p>",
+		"The [plan][P].\n\n[p]: https://x.com/a": `<p>The <a href="https://x.com/a">plan</a>.</p>`,
+	} {
+		got, err := compose.HTML(body)
+		if got = strings.TrimSuffix(strings.TrimPrefix(got, `<div dir="ltr">`), "\n</div>\n"); err != nil || got != want {
+			t.Errorf("%q:\n%s\nwant\n%s (%v)", body, got, want, err)
+		}
+	}
+}

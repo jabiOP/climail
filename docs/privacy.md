@@ -24,7 +24,8 @@ and trash messages.
   (`~/.local/share/climail/climail.db` by default), readable only by you, so
   the app is fast and works offline.
 - **Attachments** are saved to disk only when you ask climail to save or open
-  them.
+  them. Those opened or forwarded are removed from its data folder 30 days
+  after they were last changed.
 - **Viewing a message in your browser** (`V`), climail writes it to a file
   readable only by you and opens it there, with its scripts blocked. Your
   browser then loads the pictures the message links to from wherever the
