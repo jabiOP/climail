@@ -317,7 +317,7 @@ func (w *mdWriter) inline(n *html.Node) string {
 			if attr(c, "style") != "" || c.Data == "font" || c.Data == "u" {
 				w.lossy = true
 			}
-			b.WriteString(w.inline(c))
+			join(&b, w.inline(c))
 		}
 	}
 	inner := b.String()
@@ -359,7 +359,7 @@ func (w *mdWriter) write(s string, escapeStart bool) {
 			w.newline()
 		}
 		if !w.started {
-			if escapeStart { // text: its leading space means nothing here
+			if escapeStart || strings.TrimLeft(part, " ") == "" { // leading space means nothing here
 				part = strings.TrimLeft(part, " ")
 			}
 			if part == "" {
@@ -379,8 +379,23 @@ func (w *mdWriter) write(s string, escapeStart bool) {
 		if w.marker && part != "" && w.cur.Len() > 0 {
 			w.marker = false
 		}
-		w.cur.WriteString(part)
+		join(&w.cur, part)
 	}
+}
+
+// join appends s to b. A link right after "!" would read as an image, and one
+// right after a web address as part of that address.
+func join(b *strings.Builder, s string) {
+	if strings.HasPrefix(s, "[") {
+		before := b.String()
+		if text, ok := strings.CutSuffix(before, "!"); ok {
+			b.Reset()
+			b.WriteString(text + `\!`)
+		} else if m := webAddress.FindAllStringIndex(before, -1); len(m) > 0 && m[len(m)-1][1] == len(before) {
+			b.WriteString(" ")
+		}
+	}
+	b.WriteString(s)
 }
 
 var (

@@ -246,3 +246,20 @@ func TestCompose_BeforeTheFirstLoad(t *testing.T) {
 		}
 	}
 }
+
+// Shrinking the window to a few rows used to crash, and pop-ups drew past it.
+func TestView_FitsAnyScreen(t *testing.T) {
+	for _, keys := range []string{"", "?", "L", "z"} {
+		f := newFixture(t, 120, 30)
+		f.keys(keys)
+		for _, w := range []int{1, 20, 60, 130} {
+			for h := 1; h < 26; h++ {
+				f.send(tea.WindowSizeMsg{Width: w, Height: h})
+				out := f.view()
+				if h > 2 && (lipgloss.Height(out) > h || keys == "?" && lipgloss.Width(out) > w) {
+					t.Errorf("%q at %d×%d draws %d×%d", keys, w, h, lipgloss.Width(out), lipgloss.Height(out))
+				}
+			}
+		}
+	}
+}

@@ -49,24 +49,30 @@ func (m Model) readerWidth() int {
 	return m.width
 }
 
+// popup is text in a box in the middle of the screen; on one too short for
+// the box, without its border, and cut to fit.
+func (m Model) popup(text string) string {
+	if box := helpBox.Render(text); lipgloss.Height(box) <= m.height {
+		text = box
+	}
+	return lipgloss.NewStyle().MaxWidth(m.width).MaxHeight(m.height).Render(
+		lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, text, lipgloss.WithWhitespaceChars(" ")))
+}
+
 func (m Model) View() string {
 	status := m.statusLines()
 	h := max(m.height-len(status), 1) // the status bar takes the last lines
 	if m.help {
-		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, helpBox.Render(helpText()),
-			lipgloss.WithWhitespaceChars(" "))
+		return m.popup(helpText())
 	}
 	if m.log != nil {
-		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, helpBox.Render(m.logText()),
-			lipgloss.WithWhitespaceChars(" "))
+		return m.popup(m.logText())
 	}
 	if m.links != nil {
-		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, helpBox.Render(m.linksText()),
-			lipgloss.WithWhitespaceChars(" "))
+		return m.popup(m.linksText())
 	}
 	if m.picking != "" {
-		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, helpBox.Render(m.pickText()),
-			lipgloss.WithWhitespaceChars(" "))
+		return m.popup(m.pickText())
 	}
 	l := m.layout()
 	var cols [][]string

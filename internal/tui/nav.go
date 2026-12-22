@@ -14,7 +14,8 @@ import (
 	"github.com/jabiOP/climail/internal/service"
 )
 
-func (m Model) wide() bool { return m.width >= wideWidth }
+// wide: the panes stand side by side, in borders, which need a few rows too.
+func (m Model) wide() bool { return m.width >= wideWidth && m.height >= 6 }
 
 // sidebarShown: the mailboxes are on screen beside the list.
 func (m Model) sidebarShown() bool { return m.wide() && !m.hideSidebar }

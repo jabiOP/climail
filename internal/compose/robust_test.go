@@ -133,6 +133,8 @@ func TestMarkdownFromHTML_SaysTheSameWhenSent(t *testing.T) {
 		`<div>-- --</div><div>&lt;/div&gt;</div><div>1. [x]</div>`,
 		`<div>AT&amp;amp;T &amp;copy; 5 &lt; 6 &lt;b&gt;</div>`,
 		`<div>&nbsp;&nbsp;&nbsp;&nbsp;indented</div>`,
+		`<div>Hi!<a href="https://x.example">one</a></div><div><i>Oh!<a href="https://x.example">two</a></i></div>`,
+		`<div><i> </i># hash</div>`,
 		`<div>+ plus</div><div># hash</div><div>&gt; quote</div><div>***</div><div>___</div>`,
 	} {
 		md, _ := compose.MarkdownFromHTML(src)
@@ -174,5 +176,12 @@ func TestHTML_UnusedLinkDefinitionsStay(t *testing.T) {
 		if got = strings.TrimSuffix(strings.TrimPrefix(got, `<div dir="ltr">`), "\n</div>\n"); err != nil || got != want {
 			t.Errorf("%q:\n%s\nwant\n%s (%v)", body, got, want, err)
 		}
+	}
+}
+
+func TestMarkdownFromHTML_LinkRightAfterAnAddress(t *testing.T) {
+	md, _ := compose.MarkdownFromHTML(`<div>https://x.example/a<a href="https://y.example">more</a></div>`)
+	if want := "https://x.example/a [more](https://y.example)\n"; md != want {
+		t.Errorf("got %q, want %q", md, want)
 	}
 }
