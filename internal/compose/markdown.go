@@ -3,12 +3,15 @@ package compose
 import (
 	"bytes"
 	"html"
+	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
+	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/renderer"
 	gmhtml "github.com/yuin/goldmark/renderer/html"
 	"github.com/yuin/goldmark/util"
@@ -19,8 +22,17 @@ import (
 // markdown renders a body as Gmail's compose window would send it: line
 // breaks kept as typed, bare links linked, and no font, size or colour set,
 // so the reader's Gmail shows its default formatting. HTML typed in the body
-// stays text.
+// stays text. A line of dashes under another is a sign-off ("Thanks", "--",
+// "Bob"), not Markdown's underlined heading; and one starting with a tag is
+// text like any other, not a block whose Markdown is left alone.
 var markdown = goldmark.New(
+	goldmark.WithParser(parser.NewParser(
+		parser.WithBlockParsers(slices.DeleteFunc(parser.DefaultBlockParsers(), func(p util.PrioritizedValue) bool {
+			t := reflect.TypeOf(p.Value)
+			return t == reflect.TypeOf(parser.NewSetextHeadingParser()) || t == reflect.TypeOf(parser.NewHTMLBlockParser())
+		})...),
+		parser.WithInlineParsers(parser.DefaultInlineParsers()...),
+		parser.WithParagraphTransformers(parser.DefaultParagraphTransformers()...))),
 	goldmark.WithExtensions(extension.Strikethrough, extension.Linkify),
 	goldmark.WithRendererOptions(gmhtml.WithHardWraps(),
 		renderer.WithNodeRenderers(util.Prioritized(literalHTML{}, 100))),
@@ -70,22 +82,6 @@ func (literalHTML) RegisterFuncs(r renderer.NodeRendererFuncRegisterer) {
 		}
 		return ast.WalkSkipChildren, nil
 	})
-	r.Register(ast.KindHTMLBlock, func(w util.BufWriter, src []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
-		if !entering {
-			return ast.WalkContinue, nil
-		}
-		b := n.(*ast.HTMLBlock)
-		var text strings.Builder
-		for i := 0; i < b.Lines().Len(); i++ {
-			s := b.Lines().At(i)
-			text.Write(s.Value(src))
-		}
-		if b.HasClosure() {
-			text.Write(b.ClosureLine.Value(src))
-		}
-		w.WriteString("<p>" + strings.ReplaceAll(html.EscapeString(strings.TrimRight(text.String(), "\n")), "\n", "<br>\n") + "</p>\n")
-		return ast.WalkSkipChildren, nil
-	})
 }
 
 // bracketed reports whether a link was typed in angle brackets: the source
@@ -122,7 +118,7 @@ func originalHTML(m model.Message) string {
 	if m.HTML == "" {
 		return strings.ReplaceAll(linkify(strings.TrimRight(m.Body, "\n")), "\n", "<br>")
 	}
-	lower := strings.ToLower(m.HTML)
+	lower := lowerASCII(m.HTML)
 	open := strings.Index(lower, "<body")
 	if open < 0 {
 		return m.HTML
@@ -148,19 +144,45 @@ func originalHTML(m model.Message) string {
 	return styles.String() + m.HTML[start:end]
 }
 
+// lowerASCII lower-cases A to Z only: strings.ToLower can change a text's
+// length, and a position found in one wouldn't be the same in the other.
+func lowerASCII(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
+}
+
 // sigStart begins a signature in a mail's HTML (Gmail's markup for it).
 const sigStart = `<br><span class="gmail_signature_prefix">-- </span><br><div dir="ltr" class="gmail_signature">`
 
 // plainLink is a web address in plain text.
 var plainLink = regexp.MustCompile(`https?://[^\s<>"]+`)
 
-// linkify is plain text as HTML, its web addresses links. The punctuation
-// an address ends with is the sentence's, not the link's.
+// TrimURL takes off a web address found in text the punctuation it ends
+// with, which is the sentence's, not its own; ")" stays if it closes a "(" in it.
+func TrimURL(url string) string {
+	for {
+		short := strings.TrimRight(url, ".,;:!?'")
+		if strings.HasSuffix(short, ")") && strings.Count(short, ")") > strings.Count(short, "(") {
+			short = strings.TrimSuffix(short, ")")
+		}
+		if short == url {
+			return url
+		}
+		url = short
+	}
+}
+
+// linkify is plain text as HTML, its web addresses links.
 func linkify(text string) string {
 	var b strings.Builder
 	at := 0
 	for _, m := range plainLink.FindAllStringIndex(text, -1) {
-		url := strings.TrimRight(text[m[0]:m[1]], ".,;:!?)'")
+		url := TrimURL(text[m[0]:m[1]])
 		b.WriteString(html.EscapeString(text[at:m[0]]))
 		b.WriteString(`<a href="` + html.EscapeString(url) + `">` + html.EscapeString(url) + "</a>")
 		at = m[0] + len(url)

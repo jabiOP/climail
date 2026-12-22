@@ -157,10 +157,11 @@ func related(ctype string, content []byte, inline []Inline) (string, []byte, err
 	return `multipart/related; type="multipart/alternative"; boundary=` + w.Boundary(), b.Bytes(), nil
 }
 
+// qp encodes text; its writer makes every line break the CRLF mail has.
 func qp(s string) (string, error) {
 	var b bytes.Buffer
 	w := quotedprintable.NewWriter(&b)
-	if _, err := w.Write([]byte(strings.ReplaceAll(s, "\n", "\r\n"))); err != nil {
+	if _, err := w.Write([]byte(strings.ReplaceAll(s, "\r\n", "\n"))); err != nil {
 		return "", err
 	}
 	err := w.Close()
@@ -201,8 +202,6 @@ func attach(w *multipart.Writer, path, contentID string) error {
 	return err
 }
 
-// WithFrom sets a built message's sender, replacing its From line (Build
-// writes the bare address), so mail goes out with the account's display name.
 // FromAddress is the address on raw's From line; "" if there is none.
 func FromAddress(raw []byte) string {
 	line, _, _ := bytes.Cut(raw, []byte("\r\n"))
@@ -217,6 +216,8 @@ func FromAddress(raw []byte) string {
 	return a.Address
 }
 
+// WithFrom sets a built message's sender, replacing its From line (Build
+// writes the bare address), so mail goes out with the account's display name.
 func WithFrom(raw []byte, from model.Address) []byte {
 	line := from.Email
 	if from.Name != "" {
