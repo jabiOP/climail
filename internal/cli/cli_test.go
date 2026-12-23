@@ -407,3 +407,28 @@ func TestSyncFull_WaitsForAnotherSync(t *testing.T) {
 		t.Error("nothing was downloaded again")
 	}
 }
+
+// slowSend is a Gmail whose sending outlasts sync_timeout.
+type slowSend struct{ *gmailtest.Fake }
+
+func (s slowSend) Send(ctx context.Context, raw []byte, threadID string) error {
+	time.Sleep(100 * time.Millisecond)
+	return s.Fake.Send(ctx, raw, threadID)
+}
+
+// A mail that went after sync_timeout isn't said to be waiting.
+func TestSend_OutlastingTheTimeoutSaysItWent(t *testing.T) {
+	h := newHarness(t, work)
+	h.app.Config.SyncTimeout.Duration = 20 * time.Millisecond
+	h.app.Remote = func(context.Context, string) (syncer.Remote, error) { return slowSend{h.gmail[work]}, nil }
+	h.stdin = "hi\n"
+
+	_, errOut, code := h.run("send", "--to", "maya@x.com", "-s", "Slow")
+
+	if code != 0 || len(h.gmail[work].Sent()) != 1 {
+		t.Fatalf("code %d, sent %d", code, len(h.gmail[work].Sent()))
+	}
+	if strings.Contains(errOut, "not sent") {
+		t.Errorf("stderr %q", errOut)
+	}
+}

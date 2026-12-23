@@ -192,6 +192,24 @@ func (a *App) RefreshIfStale(ctx context.Context, account string, offline bool) 
 	}
 }
 
+// waiting says whether the account has changes or mail not yet sent to Gmail
+// (mail Gmail refused aside). If that can't be read, it says so.
+func (a *App) waiting(ctx context.Context, account string) bool {
+	if n, err := a.store.PendingCount(ctx, account); err != nil || n > 0 {
+		return true
+	}
+	out, err := a.store.Outgoing(ctx, account)
+	if err != nil {
+		return true
+	}
+	for _, o := range out {
+		if o.Failed == "" {
+			return true
+		}
+	}
+	return false
+}
+
 // hintLogin says what to do about an expired login.
 func (a *App) hintLogin(err error) {
 	if auth.LoginExpired(err) {
@@ -214,6 +232,8 @@ func (a *App) PushAfterWrite(ctx context.Context, account string, offline bool) 
 	case err == nil:
 	case errors.Is(err, syncer.ErrPull):
 		fmt.Fprintf(a.Stderr, "climail: warning: sent to Gmail; refreshing from Gmail failed: %v\n", err)
+	case !a.waiting(context.WithoutCancel(ctx), account): // a send that outlasted the timeout went
+		fmt.Fprintf(a.Stderr, "climail: warning: sent to Gmail; the sync after it failed: %v\n", err)
 	default:
 		fmt.Fprintf(a.Stderr, "climail: warning: saved here; not sent to Gmail yet (it goes with the next sync): %v\n", err)
 	}

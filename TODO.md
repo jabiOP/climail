@@ -2,7 +2,7 @@
 
 Status: Initial development
 
-Last updated: 2026-12-22
+Last updated: 2026-12-23
 
 ## Done
 
@@ -68,7 +68,6 @@ Last updated: 2026-12-22
   account (macOS, 2026-12-23) a 15 MB attachment went in about 6s, well inside the old 30s limit. Tested on real
   accounts then: a send in progress outliving a cancelled sync (once), mail moved to the Inbox elsewhere being fetched,
   `daemon uninstall` stopping the daemon.
-- A send that outlives the CLI's `sync_timeout` still warns "saved here; not sent to Gmail yet", though it was sent.
 
 ## Decisions
 
