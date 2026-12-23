@@ -140,3 +140,15 @@ func TestCleanWriter(t *testing.T) {
 		t.Errorf("wrote %d, %v: %q", n, err, b.String())
 	}
 }
+
+func TestThreads_OneLineEach(t *testing.T) {
+	var b bytes.Buffer
+	th := sample()
+	th.Messages[0].Subject = "Plan\nB\tC"
+
+	output.Threads(&b, output.Pretty, []model.Thread{th}, now)
+
+	if got := b.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, "Plan B C") {
+		t.Errorf("got %q", got)
+	}
+}

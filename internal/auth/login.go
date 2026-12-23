@@ -59,7 +59,7 @@ func Login(ctx context.Context, cfg *oauth2.Config, openBrowser func(url string)
 		if res.err != nil {
 			return nil, res.err
 		}
-		return c.Exchange(ctx, res.code, oauth2.VerifierOption(verifier))
+		return c.Exchange(withTokenTimeout(ctx), res.code, oauth2.VerifierOption(verifier))
 	}
 }
 

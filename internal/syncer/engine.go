@@ -161,23 +161,35 @@ func (e *Engine) pushSends(ctx context.Context) error {
 			}
 			sendAs = append(sendAs, model.SendAs{Email: e.Account}) // never nil; the account's own, if not listed
 		}
+		if waiting, err := e.Store.SendWaiting(ctx, e.Account, o.ID); err != nil {
+			return err
+		} else if !waiting { // discarded while the ones before went
+			continue
+		}
 		raw := compose.WithFrom(o.Raw, sender(sendAs, compose.FromAddress(o.Raw), e.Account))
+		// Once it's on its way, a cancelled sync (quit, a timeout) lets it finish
+		// and be recorded: cut off halfway, it could go again with the next one.
+		sctx, done := lingering(ctx)
 		var err error
 		switch {
 		case o.Save:
-			err = e.Remote.SaveDraft(ctx, o.Draft, raw, o.ThreadID)
+			err = e.Remote.SaveDraft(sctx, o.Draft, raw, o.ThreadID)
 		case o.Draft != "":
 			// The draft goes first: if sending then fails and is retried,
 			// the mail can't go twice.
-			if err = e.Remote.DeleteDraft(ctx, o.Draft); err == nil {
-				err = e.Remote.Send(ctx, raw, o.ThreadID)
+			if err = e.Remote.DeleteDraft(sctx, o.Draft); err == nil {
+				err = e.Remote.Send(sctx, raw, o.ThreadID)
 			}
 		default:
-			err = e.Remote.Send(ctx, raw, o.ThreadID)
+			err = e.Remote.Send(sctx, raw, o.ThreadID)
 		}
+		done()
+		ctx := context.WithoutCancel(ctx) // to record it
 		switch {
 		case err == nil:
-			err = e.Store.DeleteSend(ctx, e.Account, o.ID)
+			if err = e.Store.DeleteSend(ctx, e.Account, o.ID); errors.Is(err, store.ErrNotFound) { // discarded meanwhile: too late
+				err = nil
+			}
 		case errors.Is(err, gmail.ErrPermanent), errors.Is(err, gmail.ErrNotFound):
 			what := "Gmail refused to send it"
 			if o.Save {
@@ -194,6 +206,22 @@ func (e *Engine) pushSends(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// linger is how long a mail on its way may still take once its sync is cancelled.
+const linger = 30 * time.Second
+
+// lingering is ctx, cancelled only linger after ctx is.
+func lingering(ctx context.Context) (context.Context, context.CancelFunc) {
+	out, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, func() {
+		select {
+		case <-time.After(linger):
+			cancel()
+		case <-out.Done():
+		}
+	})
+	return out, func() { stop(); cancel() }
 }
 
 // send applies one op. Gmail won't add or remove TRASH by label: it has its
@@ -279,11 +307,13 @@ func (e *Engine) relabel(ctx context.Context, id string, fetched []model.Message
 	if err != nil {
 		return err
 	}
-	msgs, err := e.keepPending(ctx, []model.Message{{ID: id, Labels: labels}})
-	if err != nil {
-		return err
-	}
-	return e.Store.SetLabels(ctx, e.Account, id, msgs[0].Labels)
+	return e.Store.InTx(ctx, func(tx *store.Store) error { // no local change can come in between
+		msgs, err := keepPending(ctx, tx, e.Account, []model.Message{{ID: id, Labels: labels}})
+		if err != nil {
+			return err
+		}
+		return tx.SetLabels(ctx, e.Account, id, msgs[0].Labels)
+	})
 }
 
 // SaveEvery is how many threads a full sync fetches before saving them.
@@ -306,11 +336,15 @@ func (e *Engine) fullPull(ctx context.Context) error {
 		return err
 	}
 	// A first sync cut short (Gmail's rate limit, the TUI quit) kept what it
-	// fetched: fetch only the rest. (Resyncing an expired history refetches all.)
+	// fetched: fetch only the rest, and pull next what changed since it began.
+	// (Resyncing an expired history, or in full when asked, refetches all.)
 	todo := ids
-	if start, err := e.Store.HistoryID(ctx, e.Account); err != nil {
+	resume, err := e.Store.ResumeID(ctx, e.Account)
+	if err != nil {
 		return err
-	} else if start == 0 {
+	}
+	if resume != 0 {
+		historyID = resume
 		todo = nil
 		for _, id := range ids {
 			if cached, err := e.Store.HasThread(ctx, e.Account, id); err != nil {
@@ -318,6 +352,12 @@ func (e *Engine) fullPull(ctx context.Context) error {
 			} else if !cached {
 				todo = append(todo, id)
 			}
+		}
+	} else if cached, err := e.Store.HasMessages(ctx, e.Account); err != nil {
+		return err
+	} else if !cached { // from scratch: what's cached if it's cut short is from now on
+		if err := e.Store.SetResumeID(ctx, e.Account, historyID); err != nil {
+			return err
 		}
 	}
 	// Saved as it goes, a batch at a time: a sync killed midway keeps what it fetched.
@@ -372,22 +412,33 @@ func (e *Engine) pullLabels(ctx context.Context) error {
 	return e.Store.ReplaceLabels(ctx, e.Account, labels)
 }
 
-// save stores fetched messages, keeping local changes not yet pushed.
+// save stores conversations fetched whole, keeping local changes not yet
+// pushed. Messages no longer in them are gone from Gmail: when its history has
+// expired, nothing else says so.
 func (e *Engine) save(ctx context.Context, msgs []model.Message) error {
-	msgs, err := e.keepPending(ctx, msgs)
-	if err != nil {
-		return err
-	}
-	for i := range msgs {
-		msgs[i].Account = e.Account
-	}
-	return e.Store.UpsertMessages(ctx, msgs)
+	return e.Store.InTx(ctx, func(tx *store.Store) error { // no local change can come in between
+		msgs, err := keepPending(ctx, tx, e.Account, msgs)
+		if err != nil {
+			return err
+		}
+		threads := map[string][]string{}
+		for i, m := range msgs {
+			msgs[i].Account = e.Account
+			threads[m.ThreadID] = append(threads[m.ThreadID], m.ID)
+		}
+		for id, messages := range threads {
+			if err := tx.KeepInThread(ctx, e.Account, id, messages); err != nil {
+				return err
+			}
+		}
+		return tx.UpsertMessages(ctx, msgs)
+	})
 }
 
 // keepPending reapplies queued label changes over labels fetched from
 // Gmail: local changes win until they are pushed.
-func (e *Engine) keepPending(ctx context.Context, msgs []model.Message) ([]model.Message, error) {
-	ops, err := e.Store.PendingOps(ctx, e.Account)
+func keepPending(ctx context.Context, st *store.Store, account string, msgs []model.Message) ([]model.Message, error) {
+	ops, err := st.PendingOps(ctx, account)
 	if err != nil || len(ops) == 0 {
 		return msgs, err
 	}

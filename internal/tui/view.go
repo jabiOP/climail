@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -48,24 +49,30 @@ func (m Model) readerWidth() int {
 	return m.width
 }
 
+// popup is text in a box in the middle of the screen; on one too short for
+// the box, without its border, and cut to fit.
+func (m Model) popup(text string) string {
+	if box := helpBox.Render(text); lipgloss.Height(box) <= m.height {
+		text = box
+	}
+	return lipgloss.NewStyle().MaxWidth(m.width).MaxHeight(m.height).Render(
+		lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, text, lipgloss.WithWhitespaceChars(" ")))
+}
+
 func (m Model) View() string {
 	status := m.statusLines()
 	h := max(m.height-len(status), 1) // the status bar takes the last lines
 	if m.help {
-		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, helpBox.Render(helpText()),
-			lipgloss.WithWhitespaceChars(" "))
+		return m.popup(helpText())
 	}
 	if m.log != nil {
-		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, helpBox.Render(m.logText()),
-			lipgloss.WithWhitespaceChars(" "))
+		return m.popup(m.logText())
 	}
 	if m.links != nil {
-		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, helpBox.Render(m.linksText()),
-			lipgloss.WithWhitespaceChars(" "))
+		return m.popup(m.linksText())
 	}
 	if m.picking != "" {
-		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, helpBox.Render(m.pickText()),
-			lipgloss.WithWhitespaceChars(" "))
+		return m.popup(m.pickText())
 	}
 	l := m.layout()
 	var cols [][]string
@@ -561,7 +568,7 @@ func bodyLines(body string, cw int, line func(...seg) string) []string {
 		return []string{line(s(fit("(no text)", cw), dim))}
 	}
 	var out []string
-	for _, para := range strings.Split(strings.ReplaceAll(body, "\t", "    "), "\n") {
+	for _, para := range strings.Split(strings.ReplaceAll(output.Clean(body), "\t", "    "), "\n") {
 		st := plain
 		trimmed := strings.TrimSpace(para)
 		if strings.HasPrefix(trimmed, ">") || isFootnote(trimmed) {
@@ -574,12 +581,11 @@ func bodyLines(body string, cw int, line func(...seg) string) []string {
 	return out
 }
 
+var footnote = regexp.MustCompile(`^\[\d+\] +https?://`)
+
 // isFootnote spots the "[3] https://…" lines HTML mail's links become.
 func isFootnote(l string) bool {
-	var n int
-	var rest string
-	_, err := fmt.Sscanf(l, "[%d] %s", &n, &rest)
-	return err == nil && strings.HasPrefix(rest, "http")
+	return footnote.MatchString(l)
 }
 
 // logText is the L pop-up: what Gmail rejected lately, newest first.
@@ -649,7 +655,8 @@ func (m Model) statusLeft() (text string, st lipgloss.Style, cut bool) {
 // the screen).
 func (m Model) statusLines() []string {
 	text, st, cut := m.statusLeft()
-	right, rightSt := m.syncText(), dim
+	text = output.OneLine(text) // an error can have several lines
+	right, rightSt := output.OneLine(m.syncText()), dim
 	if m.syncError != "" || m.rejected > 0 {
 		rightSt = errStyle
 	}

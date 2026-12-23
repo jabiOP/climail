@@ -136,7 +136,7 @@ func (m Model) forward(all bool) (tea.Model, tea.Cmd) {
 	pointed, _ := m.pointed()
 	msgs := []model.Message{pointed}
 	if all {
-		msgs = slices.DeleteFunc(slices.Clone(t.Messages), func(msg model.Message) bool { return msg.Has(model.Draft) })
+		msgs = compose.Finished(t.Messages)
 	}
 	return m.composeWith(t, msgs, "forward-", true, func(origs []model.Message, paths []string) compose.Draft {
 		d := compose.Forward(origs, t.Account, paths, m.deps.Now())
@@ -171,8 +171,13 @@ func (m Model) askDraftKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	m.askDraft = nil
 	switch msg.String() {
 	case "e":
-		t, _ := m.current()
-		return m.editDraft(t, d)
+		for _, t := range m.threads { // a load may have moved the cursor meanwhile
+			if t.Account == d.Account && t.ID == d.ThreadID {
+				return m.editDraft(t, d)
+			}
+		}
+		m.message = "the draft is no longer here"
+		return m, nil
 	case "O":
 		return m, m.openLink(gmailLink(d.Account, "drafts?compose="+d.ID))
 	}

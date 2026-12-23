@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os/exec"
 	"slices"
@@ -18,6 +19,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/jabiOP/climail/internal/auth"
 	"github.com/jabiOP/climail/internal/compose"
 	"github.com/jabiOP/climail/internal/model"
 	"github.com/jabiOP/climail/internal/service"
@@ -29,7 +31,9 @@ type Deps struct {
 	Service *service.Service
 	// Sync syncs every account, telling progress how a first sync's download
 	// goes; nil disables syncing (tests).
-	Sync         func(ctx context.Context, progress func(account string, done, total int)) error
+	Sync func(ctx context.Context, progress func(account string, done, total int)) error
+	// Flush, on quitting, sends an account's mail still waiting; nil: it goes with the next sync.
+	Flush        func(ctx context.Context, account string)
 	Now          func() time.Time
 	SyncInterval time.Duration                         // 0 disables periodic sync (tests)
 	SendDelay    time.Duration                         // mail is held this long after y, for u to take it back
@@ -103,7 +107,7 @@ type Model struct {
 	readerID   string          // the conversation the reader shows, by threadKey
 	scroll     int             // reader: first line shown
 	expanded   map[string]bool // reader: message IDs shown in full
-	openOnLoad bool            // after archiving from the reader: open the next conversation
+	leaving    string          // archived (trashed…) from the reader, by threadKey: once it's gone, the next one opens
 	together   []string        // T: the conversations the reader shows on one page, by threadKey; nil: one
 	showOnLoad string          // reading together: the conversation to make current after the next load
 	pointedID  string          // tab, shift+tab: the message ▶ marks, when in the current conversation
@@ -116,7 +120,8 @@ type Model struct {
 	before    service.Mailbox // the mailbox to return to when the search is cleared
 
 	status    service.Status
-	syncing   bool
+	syncing   bool // one at a time (startSync)
+	syncAgain bool // something changed during the sync: sync again after it
 	syncError string
 	progress  progressMsg // how a first sync's download goes; total 0: none
 	checkPend bool        // after a sync: retry soon if changes are still waiting (the daemon held the lock)
@@ -327,6 +332,16 @@ func (m Model) showLog() tea.Cmd {
 	}
 }
 
+// startSync syncs now, or, during a sync, again right after it.
+func (m *Model) startSync() tea.Cmd {
+	if m.syncing {
+		m.syncAgain = true
+		return nil
+	}
+	m.syncing = m.deps.Sync != nil
+	return m.syncCmd()
+}
+
 func (m Model) syncCmd() tea.Cmd {
 	if m.deps.Sync == nil {
 		return nil
@@ -391,6 +406,9 @@ func (m Model) undoCmd(e undoEntry) tea.Cmd {
 // "offline" (changes wait), anything else as it is.
 func syncErrorText(err error) string {
 	var urlErr *url.Error
+	if auth.LoginExpired(err) { // before the network errors: it comes wrapped in one
+		return auth.LoginExpiredHint
+	}
 	if errors.As(err, &urlErr) || errors.Is(err, context.DeadlineExceeded) {
 		return "offline"
 	}
@@ -406,6 +424,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.clampOffset()
+		m.clampScroll()
 		return m, nil
 	case loadedMsg:
 		if msg.seq != m.loadSeq {
@@ -425,16 +444,22 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.syncError = syncErrorText(msg.err)
 		}
 		m.checkPend = msg.err == nil // offline: wait for the next tick instead
+		if m.syncAgain {
+			m.syncAgain = false
+			return m, tea.Batch(m.load(), m.startSync())
+		}
 		return m, m.load()
 	case retryMsg:
 		m.retrying = false
-		m.syncing = m.deps.Sync != nil
-		return m, m.syncCmd()
+		return m, m.startSync()
 	case tickMsg:
-		m.syncing = m.deps.Sync != nil
-		return m, tea.Batch(m.syncCmd(), m.tick())
+		if m.syncing { // a long one: no need for another after it
+			return m, m.tick()
+		}
+		return m, tea.Batch(m.startSync(), m.tick())
 	case actionDoneMsg:
 		if msg.err != nil {
+			m.leaving = ""
 			m.message, m.isError = msg.err.Error(), true
 			return m, m.load()
 		}
@@ -443,8 +468,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.undos = m.undos[max(len(m.undos)-maxUndos, 0):]
 			m.message, m.isError = msg.undo.Done+" · u to undo", false
 		}
-		m.syncing = m.deps.Sync != nil
-		return m, tea.Batch(m.load(), m.syncCmd())
+		return m, tea.Batch(m.load(), m.startSync())
 	case searchedMsg:
 		if msg.query != m.search {
 			return m, nil // the search changed meanwhile
@@ -458,13 +482,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.found == nil {
 			m.found = map[string][]string{}
 		}
-		m.cursor, m.offset = 0, 0
 		return m, m.load()
 	case viewedMsg:
 		return m.viewed(msg)
 	case downloadedMsg:
 		return m.downloaded(msg)
 	case composeMsg:
+		if m.composing != nil { // started meanwhile: it isn't taken away
+			return m, nil
+		}
 		m.message = ""
 		if msg.err != nil {
 			m.message, m.isError = "the attachments aren't included: "+msg.err.Error(), true
@@ -485,10 +511,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case sentMsg:
 		switch {
 		case msg.err != nil && msg.saving:
-			m.message, m.isError = "not saved: "+msg.err.Error()+". The draft is in "+msg.path, true
+			m.message, m.isError = "not saved: "+msg.err.Error(), true
+			if msg.path != "" {
+				m.message += ". The draft is in " + msg.path
+			}
 			return m, nil
 		case msg.err != nil:
-			m.message, m.isError = "not sent: "+msg.err.Error(), true
+			m.message, m.isError = "not sent: "+msg.err.Error()+". The draft is in "+msg.path, true
 			return m, nil
 		case msg.saving:
 			m.message, m.isError = "Saved in Drafts", false
@@ -504,14 +533,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		default:
 			m.message, m.isError = "From "+msg.from+": sending "+msg.summary, false
 		}
-		m.syncing = m.deps.Sync != nil
-		return m, tea.Batch(m.load(), m.syncCmd())
+		return m, tea.Batch(m.load(), m.startSync())
 	case sendDueMsg: // a mail held back is due: send it now, not at the next tick
 		if m.sending != "" && strings.HasPrefix(m.message, m.sending+" in ") { // too late to undo: don't offer it
 			m.message = m.sending
 		}
-		m.syncing = true
-		return m, m.syncCmd()
+		return m, m.startSync()
 	case unsentMsg:
 		switch {
 		case errors.Is(msg.err, service.ErrAlreadySent):
@@ -521,11 +548,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.message, m.isError = "undo failed: "+msg.err.Error(), true
 			return m, nil
 		}
+		if m.composing != nil { // another mail started meanwhile
+			return m, tea.Batch(m.saveDraft(msg.draft, ""), m.load())
+		}
 		next, cmd := m.startCompose(msg.draft)
 		n := next.(Model)
-		if n.composing != nil {
-			n.composing.undone = true
+		if n.composing == nil { // no file to edit it in
+			return n, tea.Batch(n.saveDraft(msg.draft, ""), n.load())
 		}
+		n.composing.undone = true
 		return n, tea.Batch(cmd, n.load()) // n's load: m's would be dropped as stale
 	case undoneMsg:
 		m.message, m.isError = "Undone", false
@@ -534,8 +565,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.backOnPage(msg.page)
 		}
-		m.syncing = m.deps.Sync != nil
-		return m, tea.Batch(m.load(), m.syncCmd())
+		return m, tea.Batch(m.load(), m.startSync())
 	case logMsg:
 		if msg.err != nil {
 			m.message, m.isError = "couldn't read the log: "+msg.err.Error(), true
@@ -553,8 +583,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case infoMsg:
 		m.message, m.isError = msg.text, msg.isErr
-		m.syncing = m.deps.Sync != nil
-		return m, tea.Batch(m.load(), m.syncCmd())
+		return m, tea.Batch(m.load(), m.startSync())
 	case tea.KeyMsg:
 		next, cmd := m.handleKey(msg)
 		if n, ok := next.(Model); ok && n.focus == paneReader {
@@ -579,9 +608,14 @@ func (m Model) applyLoaded(msg loadedMsg) (tea.Model, tea.Cmd) {
 	m.accounts, m.account, m.all, m.others, m.boxes, m.boxesOf, m.status =
 		msg.accounts, msg.account, msg.all, msg.others, msg.boxes, msg.boxesOf, msg.status
 	m.threads, m.loaded, m.rejected = msg.threads, true, msg.rejected
-	if i := slices.IndexFunc(m.threads, func(t model.Thread) bool { return threadKey(t) == keep }); i >= 0 {
-		m.cursor = i
+	kept := slices.IndexFunc(m.threads, func(t model.Thread) bool { return threadKey(t) == keep })
+	if kept >= 0 {
+		m.cursor = kept
 	}
+	m.selected = maps.Clone(m.selected) // only what's still listed
+	maps.DeleteFunc(m.selected, func(k string, _ bool) bool {
+		return !slices.ContainsFunc(m.threads, func(t model.Thread) bool { return threadKey(t) == k })
+	})
 	m.cursor = max(min(m.cursor, len(m.threads)-1), 0)
 	for _, b := range m.boxes { // the mailbox's name and count may have changed
 		if b.ID == m.box.ID {
@@ -591,10 +625,23 @@ func (m Model) applyLoaded(msg loadedMsg) (tea.Model, tea.Cmd) {
 	if m.focus != paneSidebar {
 		m.side = m.boxRow()
 	}
+	m.side = max(min(m.side, len(m.sideRows())-1), 0)
+	openNext := false
+	if m.focus == paneReader && !m.reading() && keep != "" && kept < 0 { // the conversation read is gone
+		openNext = keep == m.leaving && len(m.threads) > 0
+		if !openNext { // not by a key pressed here: don't put another under the next one
+			m.focus = paneList
+		}
+	}
+	if kept < 0 {
+		m.leaving = ""
+	}
 	m.clampOffset()
 	m.followReader()
 	if m.reading() {
 		m.keepTogether()
+	} else {
+		m.clampScroll()
 	}
 	var cmd tea.Cmd
 	if m.checkPend && m.status.Pending > 0 && !m.retrying {
@@ -602,13 +649,8 @@ func (m Model) applyLoaded(msg loadedMsg) (tea.Model, tea.Cmd) {
 		cmd = tea.Tick(pushRetry, func(time.Time) tea.Msg { return retryMsg{} })
 	}
 	m.checkPend = false
-	if m.openOnLoad {
-		m.openOnLoad = false
-		if t, ok := m.current(); ok {
-			cmd = tea.Batch(cmd, m.apply([]model.Thread{t}, service.MarkRead, false))
-		} else {
-			m.focus = paneList
-		}
+	if t, ok := m.current(); ok && openNext && t.Unread() {
+		cmd = tea.Batch(cmd, m.apply([]model.Thread{t}, service.MarkRead, false))
 	}
 	return m, cmd
 }
@@ -723,28 +765,31 @@ func Run(ctx context.Context, d Deps) error {
 	if errors.Is(err, tea.ErrProgramKilled) && ctx.Err() != nil {
 		return nil // Ctrl-C via the context
 	}
-	if m, ok := final.(Model); ok && err == nil && m.hasHeld() { // mail held for undo goes now, not at some later sync
-		if err := m.releaseHeld(ctx); err != nil {
-			return err
-		}
-		if d.Sync != nil {
-			return d.Sync(ctx, nil)
-		}
+	if m, ok := final.(Model); ok && err == nil {
+		return m.flushHeld(ctx)
 	}
 	return err
 }
 
-func (m Model) hasHeld() bool {
-	return slices.ContainsFunc(m.undos, func(e undoEntry) bool { return e.send != nil })
-}
-
-// releaseHeld stops holding the mail sent from this TUI.
-func (m Model) releaseHeld(ctx context.Context) error {
+// flushHeld, on quitting, stops holding the mail sent from this TUI and
+// sends it now, not at some later sync.
+func (m Model) flushHeld(ctx context.Context) error {
+	var accounts []string
 	for _, e := range m.undos {
-		if e.send != nil {
-			if err := m.deps.Service.SendNow(ctx, e.send.unsend); err != nil {
-				return err
-			}
+		if e.send == nil {
+			continue
+		}
+		waiting, err := m.deps.Service.SendNow(ctx, e.send.unsend)
+		if err != nil {
+			return err
+		}
+		if a := e.send.draft.Account; waiting && !slices.Contains(accounts, a) {
+			accounts = append(accounts, a)
+		}
+	}
+	if m.deps.Flush != nil {
+		for _, a := range accounts {
+			m.deps.Flush(ctx, a)
 		}
 	}
 	return nil

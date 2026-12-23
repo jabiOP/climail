@@ -46,7 +46,7 @@ func fit(s string, w int) string {
 	if w <= 0 {
 		return ""
 	}
-	s = output.Clean(s) // mail can carry terminal escape sequences
+	s = output.OneLine(output.Clean(s)) // mail can carry terminal escape sequences
 	if sw := width(s); sw <= w {
 		return s + strings.Repeat(" ", w-sw)
 	}

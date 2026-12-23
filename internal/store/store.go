@@ -194,6 +194,8 @@ CREATE TABLE send_as (                -- Gmail's "Send mail as" addresses
 ALTER TABLE outgoing ADD COLUMN not_before INTEGER NOT NULL DEFAULT 0;  -- unix seconds: not sent before (undo send)
 `, `
 ALTER TABLE send_as ADD COLUMN signature TEXT NOT NULL DEFAULT '';  -- Gmail's, as HTML
+`, `
+ALTER TABLE sync_state ADD COLUMN resume_id INTEGER NOT NULL DEFAULT 0;  -- history ID when an unfinished first sync began
 `}
 
 // notFound turns sql.ErrNoRows into ErrNotFound.

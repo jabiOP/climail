@@ -83,16 +83,24 @@ func (s *Store) DeleteSend(ctx context.Context, account string, id int64) error 
 	return s.changeOne(ctx, `DELETE FROM outgoing WHERE account_id = ? AND id = ?`, account, id)
 }
 
+// SendWaiting reports whether a mail is still to be sent: not discarded meanwhile, nor refused.
+func (s *Store) SendWaiting(ctx context.Context, account string, id int64) (bool, error) {
+	var waiting bool
+	err := s.q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM outgoing WHERE account_id = ? AND id = ? AND failed = '')`,
+		account, id).Scan(&waiting)
+	return waiting, err
+}
+
 // CancelSend takes a mail back while it's held (before its NotBefore);
 // ErrNotFound when it's too late: it may be going already.
 func (s *Store) CancelSend(ctx context.Context, account string, id int64, now time.Time) error {
 	return s.changeOne(ctx, `DELETE FROM outgoing WHERE account_id = ? AND id = ? AND not_before > ?`, account, id, now.Unix())
 }
 
-// ReleaseSend stops holding a mail: it goes with the next push.
+// ReleaseSend stops holding a mail: it goes with the next push. ErrNotFound
+// when it's no longer here: it went.
 func (s *Store) ReleaseSend(ctx context.Context, account string, id int64) error {
-	_, err := s.q.ExecContext(ctx, `UPDATE outgoing SET not_before = 0 WHERE account_id = ? AND id = ?`, account, id)
-	return err
+	return s.changeOne(ctx, `UPDATE outgoing SET not_before = 0 WHERE account_id = ? AND id = ?`, account, id)
 }
 
 // changeOne runs a statement that must change exactly one row.

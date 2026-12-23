@@ -118,9 +118,10 @@ func MarkdownFromHTML(src string) (md string, lossy bool) {
 type mdWriter struct {
 	lines   []string // finished lines
 	cur     strings.Builder
-	started bool // cur has content
-	quote   int  // blockquote depth
-	list    int  // list depth
+	started bool   // cur has content
+	pre     string // what lines start with here: "> " in a quote, spaces in a list item
+	marker  bool   // cur is just a list item's marker: its text goes on that line
+	list    int    // list depth
 	lossy   bool
 }
 
@@ -151,6 +152,11 @@ func (w *mdWriter) node(n *html.Node) {
 	case "br":
 		w.newline()
 	case "b", "strong", "i", "em", "s", "strike", "del", "code", "a":
+		if hasBlock(n) { // Markdown's bold stays within a paragraph: the lines matter more
+			w.lossy = true
+			w.children(n)
+			return
+		}
 		w.write(w.inline(n), false)
 	case "p":
 		w.blank()
@@ -166,10 +172,11 @@ func (w *mdWriter) node(n *html.Node) {
 		w.listBlock(n, tag == "ol")
 	case "blockquote":
 		w.lineBreak()
-		w.quote++
+		outside := w.pre
+		w.pre += "> "
 		w.children(n)
 		w.lineBreak()
-		w.quote--
+		w.pre = outside
 	case "pre":
 		w.blank()
 		w.write("```", false)
@@ -214,20 +221,32 @@ func (w *mdWriter) listBlock(n *html.Node, ordered bool) {
 		w.lineBreak()
 	}
 	w.list++
-	i := 0
+	outside, inside := w.pre, w.pre // inside: under the last item's text
+	i := 1
+	if start, err := strconv.Atoi(attr(n, "start")); err == nil && start >= 0 {
+		i = start
+	}
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		if c.Type != html.ElementNode || c.Data != "li" {
+		if c.Type != html.ElementNode || c.Data != "li" { // Gmail puts a nested list beside the item it's under
+			w.pre = inside
 			w.node(c)
+			w.pre = outside
 			continue
 		}
-		i++
 		w.lineBreak()
 		marker := "- "
 		if ordered {
 			marker = strconv.Itoa(i) + ". "
 		}
-		w.write(strings.Repeat("  ", w.list-1)+marker, false)
+		i++
+		w.write(marker, false)
+		w.marker = true
+		w.pre += strings.Repeat(" ", len(marker))
+		inside = w.pre
 		w.children(c)
+		w.marker = false
+		w.lineBreak()
+		w.pre = outside
 	}
 	w.list--
 	if w.list == 0 {
@@ -237,8 +256,53 @@ func (w *mdWriter) listBlock(n *html.Node, ordered bool) {
 	}
 }
 
+// hasBlock says whether n holds elements that start lines of their own.
+func hasBlock(n *html.Node) bool {
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == html.ElementNode {
+			switch c.Data {
+			case "p", "ul", "ol", "blockquote", "pre", "hr", "table", "h1", "h2", "h3", "h4", "h5", "h6":
+				return true
+			}
+			if blockTags[c.Data] || hasBlock(c) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// codeSpan is text as Markdown code, in more backticks than it holds in a row.
+func codeSpan(s string) string {
+	s = collapse(s)
+	if strings.TrimSpace(s) == "" {
+		return s
+	}
+	fence := "`"
+	for strings.Contains(s, fence) {
+		fence += "`"
+	}
+	if strings.HasPrefix(s, "`") || strings.HasSuffix(s, "`") {
+		s = " " + s + " "
+	}
+	return fence + s + fence
+}
+
+// linkTarget is an address as Markdown's link target, in <> when it has
+// characters that would end it.
+func linkTarget(href string) string {
+	href = strings.NewReplacer("\n", "", "\r", "", "<", "%3C", ">", "%3E", `\`, "%5C").Replace(href)
+	if strings.ContainsAny(href, " \t()") {
+		return "<" + href + ">"
+	}
+	return href
+}
+
 // inline renders an inline element as Markdown, its text escaped.
 func (w *mdWriter) inline(n *html.Node) string {
+	if n.Data == "code" {
+		return codeSpan(text(n))
+	}
 	var b strings.Builder
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		switch {
@@ -253,22 +317,13 @@ func (w *mdWriter) inline(n *html.Node) string {
 			if attr(c, "style") != "" || c.Data == "font" || c.Data == "u" {
 				w.lossy = true
 			}
-			b.WriteString(w.inline(c))
+			join(&b, w.inline(c))
 		}
 	}
 	inner := b.String()
-	marker := map[string]string{"b": "**", "strong": "**", "i": "*", "em": "*", "s": "~~", "strike": "~~", "del": "~~",
-		"code": "`"}[n.Data]
-	if n.Data == "a" {
-		href := attr(n, "href")
-		label := strings.TrimSpace(inner)
-		if href == "" || label == "" || href == text(n) || href == "mailto:"+text(n) {
-			return inner // a bare link: linked again when sent
-		}
-		return "[" + label + "](" + href + ")"
-	}
+	marker := map[string]string{"b": "**", "strong": "**", "i": "*", "em": "*", "s": "~~", "strike": "~~", "del": "~~"}[n.Data]
 	trimmed := strings.TrimSpace(inner)
-	if marker == "" || trimmed == "" {
+	if marker == "" && n.Data != "a" || trimmed == "" {
 		return inner
 	}
 	// "<b>Maya </b>" is "**Maya** ": Markdown's markers hug the text.
@@ -279,7 +334,20 @@ func (w *mdWriter) inline(n *html.Node) string {
 	if strings.HasSuffix(inner, " ") {
 		trail = " "
 	}
-	return lead + marker + trimmed + marker + trail
+	if n.Data == "a" {
+		href, shown := strings.TrimSpace(attr(n, "href")), strings.TrimSpace(text(n))
+		if href == "" || href == "mailto:"+shown || href == shown && webAddress.FindString(href) == href {
+			return inner // a bare link: linked again when sent
+		}
+		return lead + "[" + strings.Join(strings.Fields(trimmed), " ") + "](" + linkTarget(href) + ")" + trail
+	}
+	lines := strings.Split(trimmed, "\n")
+	for i, l := range lines { // it can't run on over a blank line
+		if l = strings.TrimSpace(l); l != "" {
+			lines[i] = marker + l + marker
+		}
+	}
+	return lead + strings.Join(lines, "\n") + trail
 }
 
 // write adds s (lines split at "\n") to the output. Text that would read as
@@ -291,25 +359,60 @@ func (w *mdWriter) write(s string, escapeStart bool) {
 			w.newline()
 		}
 		if !w.started {
-			if escapeStart { // text: its leading space means nothing here
+			if escapeStart || strings.TrimLeft(part, " ") == "" { // leading space means nothing here
 				part = strings.TrimLeft(part, " ")
 			}
 			if part == "" {
 				continue
 			}
 			w.cur.WriteString(w.prefix())
-			if escapeStart && blockStart.MatchString(part) {
-				part = `\` + part
+			if escapeStart {
+				part = escapeBlock(part)
 			}
 			w.started = true
+		} else if w.marker && escapeStart {
+			if part = strings.TrimLeft(part, " "); part == "" {
+				continue
+			}
+			part = escapeBlock(part)
 		}
-		w.cur.WriteString(part)
+		if w.marker && part != "" && w.cur.Len() > 0 {
+			w.marker = false
+		}
+		join(&w.cur, part)
 	}
 }
 
-var blockStart = regexp.MustCompile(`^(#{1,6}(\s|$)|>|[-+]\s|\d+[.)]\s)`)
+// join appends s to b. A link right after "!" would read as an image, and one
+// right after a web address as part of that address.
+func join(b *strings.Builder, s string) {
+	if strings.HasPrefix(s, "[") {
+		before := b.String()
+		if text, ok := strings.CutSuffix(before, "!"); ok {
+			b.Reset()
+			b.WriteString(text + `\!`)
+		} else if m := webAddress.FindAllStringIndex(before, -1); len(m) > 0 && m[len(m)-1][1] == len(before) {
+			b.WriteString(" ")
+		}
+	}
+	b.WriteString(s)
+}
 
-func (w *mdWriter) prefix() string { return strings.Repeat("> ", w.quote) }
+var (
+	blockStart  = regexp.MustCompile(`^(#{1,6}(\s|$)|>|[-+](\s|$)|(-\s*){3,}$)`)
+	numberStart = regexp.MustCompile(`^(\d{1,9})([.)](\s|$))`)
+)
+
+// escapeBlock keeps the start of a line of text from reading as a heading,
+// a quote, a list or a rule.
+func escapeBlock(line string) string {
+	if blockStart.MatchString(line) {
+		return `\` + line
+	}
+	return numberStart.ReplaceAllString(line, `$1\$2`) // a backslash before a digit would show
+}
+
+func (w *mdWriter) prefix() string { return w.pre }
 
 // newline ends the line; an empty one in a quote is ">".
 func (w *mdWriter) newline() {
@@ -323,7 +426,7 @@ func (w *mdWriter) newline() {
 }
 
 func (w *mdWriter) lineBreak() {
-	if w.started {
+	if w.started && !w.marker {
 		w.newline()
 	}
 }
@@ -336,6 +439,9 @@ func (w *mdWriter) lineBreakIf(cond bool) {
 
 // blank puts a blank line before what comes next.
 func (w *mdWriter) blank() {
+	if w.marker {
+		return
+	}
 	w.lineBreak()
 	if len(w.lines) > 0 && !isBlank(w.lines[len(w.lines)-1]) {
 		w.newline()
@@ -349,6 +455,7 @@ func (w *mdWriter) finish() string {
 	w.lineBreak()
 	var out []string
 	for _, l := range w.lines {
+		l = strings.TrimRight(l, " ")
 		if isBlank(l) && (len(out) == 0 || isBlank(out[len(out)-1])) {
 			continue
 		}
@@ -367,21 +474,43 @@ var spaces = regexp.MustCompile(`[ \t\r\n\f\x{00a0}]+`)
 
 func collapse(s string) string { return spaces.ReplaceAllString(s, " ") }
 
-// escape backslashes what Markdown would read as formatting. An underscore
-// inside a word (file_name) is left alone: Markdown doesn't read it.
+// webAddress is a web address that is linked again when sent (goldmark's
+// Linkify), so it's left as it is.
+var webAddress = regexp.MustCompile("https?://[-a-zA-Z0-9@:%._+~#=]{1,256}\\.[a-z]+(?::\\d+)?(?:[/#?][-a-zA-Z0-9@:%_+.~#$!?&/=();,'^{}\\[\\]]*)?")
+
+// escape backslashes what Markdown would read as formatting, but in web
+// addresses starting a word, which it doesn't read.
 func escape(s string) string {
+	var b strings.Builder
+	at := 0
+	for _, m := range webAddress.FindAllStringIndex(s, -1) {
+		if m[0] > 0 && !strings.ContainsRune(" \n(<", rune(s[m[0]-1])) {
+			continue
+		}
+		b.WriteString(escapeText(s[at:m[0]]) + s[m[0]:m[1]])
+		at = m[1]
+	}
+	return b.String() + escapeText(s[at:])
+}
+
+// entity is what Markdown would read as a character written in HTML.
+var entity = regexp.MustCompile(`&(#\d+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);`)
+
+// escapeText is escape for the rest. An underscore inside a word
+// (file_name) is left alone: Markdown doesn't read it.
+func escapeText(s string) string {
 	var b strings.Builder
 	r := []rune(s)
 	for i, c := range r {
 		switch {
-		case strings.ContainsRune("\\*`[]~", c):
+		case strings.ContainsRune("\\*`[]~", c), c == '<' && i < len(r)-1 && r[i+1] == '!': // "<!--": escapes don't work in a comment
 			b.WriteRune('\\')
 		case c == '_' && !(i > 0 && i < len(r)-1 && isWordRune(r[i-1]) && isWordRune(r[i+1])):
 			b.WriteRune('\\')
 		}
 		b.WriteRune(c)
 	}
-	return b.String()
+	return entity.ReplaceAllString(b.String(), `\$0`)
 }
 
 func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }

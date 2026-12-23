@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 
+	"github.com/jabiOP/climail/internal/output"
 	"github.com/jabiOP/climail/internal/service"
 
 	"github.com/spf13/cobra"
@@ -29,20 +30,11 @@ func newSyncCmd(app *App) *cobra.Command {
 				accounts = []string{one}
 			}
 			if full {
-				for _, a := range accounts {
-					if err := app.store.SetHistoryID(ctx, a, 0); err != nil {
-						return err
-					}
-				}
-			}
-			var progress func(string, int, int)
-			if full {
-				progress = app.progressPrinter()
-			}
-			ran, err := app.SyncNow(ctx, progress, accounts...)
-			if progress != nil {
+				_, err := app.syncWaiting(ctx, true, app.progressPrinter(), accounts...)
 				fmt.Fprintln(app.Stderr)
+				return err
 			}
+			ran, err := app.SyncNow(ctx, nil, accounts...)
 			if err != nil {
 				return err
 			}
@@ -83,7 +75,7 @@ func newLogCmd(app *App) *cobra.Command {
 				return err
 			}
 			for _, e := range entries {
-				fmt.Fprintf(app.Stdout, "%s  %s  %s\n", e.Time.In(app.Now().Location()).Format("2006-01-02 15:04"), e.Account, e.Message)
+				fmt.Fprintf(app.Stdout, "%s  %s  %s\n", e.Time.In(app.Now().Location()).Format("2006-01-02 15:04"), e.Account, output.OneLine(e.Message))
 			}
 			return nil
 		},

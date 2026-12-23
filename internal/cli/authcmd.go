@@ -84,7 +84,7 @@ func newAuthLoginCmd(app *App) *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(app.Stderr, "Logged in as %s. Downloading recent mail...\n", email)
-			if _, err := app.SyncNow(ctx, app.progressPrinter(), email); err != nil {
+			if _, err := app.syncWaiting(ctx, false, app.progressPrinter(), email); err != nil {
 				return err
 			}
 			fmt.Fprintln(app.Stderr, "\nDone. Run climail to read your mail.")

@@ -271,3 +271,20 @@ func TestCompose_SignedWithGmailsSignature(t *testing.T) {
 		t.Errorf("drafted:\n%s\nsent:\n%s", drafted, h.sentText(work))
 	}
 }
+
+// A conversation's unsent draft isn't what is forwarded; a draft alone is.
+func TestForward_NotMyDraft(t *testing.T) {
+	h := newHarness(t, work)
+	h.gmail[work].Deliver(msg("a1", "a", "Plan", 30, "INBOX"), msg("a2", "a", "Re: Plan", 10, "DRAFT"), msg("d1", "d", "Alone", 5, "DRAFT"))
+	var seen string
+	h.edit = func(old string) string { seen = old; return old }
+
+	h.mustRun("forward", "a")
+	if !strings.Contains(seen, "body a1") || strings.Contains(seen, "body a2") {
+		t.Errorf("forwards:\n%s", seen)
+	}
+	h.mustRun("forward", "d", "--all")
+	if !strings.Contains(seen, "body d1") {
+		t.Errorf("a draft alone:\n%s", seen)
+	}
+}

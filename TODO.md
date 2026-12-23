@@ -2,7 +2,7 @@
 
 Status: Initial development
 
-Last updated: 2026-11-29
+Last updated: 2026-12-23
 
 ## Done
 
@@ -56,6 +56,7 @@ Last updated: 2026-11-29
   mail as it looks in Gmail, a Gmail signature in new mail and replies, `V` on a newsletter and on a message with
   inline images, framed panes and account colors on a light terminal, the mouse in iTerm2 and macOS Terminal, macOS
   blocking a risky attachment (a `.command` file) opened with `A`, a signature's picture as it looks when sent
+- An expired or revoked Google login says so, and what to run, instead of showing as offline (as in clindar)
 
 ## Next
 
@@ -63,6 +64,10 @@ Last updated: 2026-11-29
 
 ## Known issues
 
+- Of the fixes of 2026-12-22, longer time limits for mail with files is tested on the fake Gmail only: on a real
+  account (macOS, 2026-12-23) a 15 MB attachment went in about 6s, well inside the old 30s limit. Tested on real
+  accounts then: a send in progress outliving a cancelled sync (once), mail moved to the Inbox elsewhere being fetched,
+  `daemon uninstall` stopping the daemon.
 
 ## Decisions
 
@@ -102,3 +107,6 @@ Last updated: 2026-11-29
 - Undo send holds mail in the outbox (`not_before`), so the push (TUI or daemon) skips it until it's due, and taking it back can't race a send: it's only cancelled while not yet due. The CLI doesn't hold mail: without a daemon it would wait for the next sync.
 - Signatures are Gmail's (from the send-as settings fetched at each sync, cached with them), not climail's own: no config, and the same as Gmail on the web and the phone. They're added when a draft is made, as Markdown in it, so they can be edited like the rest.
 - Vulnerabilities are checked with `make vuln` (govulncheck v1.10.0, run with `go run`, so not a module dependency), separate from `make lint` because it needs the network.
+- One sync runs at a time in the TUI: a change made during one is followed by another as soon as it ends; ticks aren't. A conversation that vanishes while it's read (archived on the phone) takes the reader back to the list, so the next key doesn't act on another one.
+- All accounts, like one account's list, sorts by the newest message in the mailbox: sorting by a newer one elsewhere (a reply sent) made conversations jump as more were loaded.
+- A HTML block or underlined heading typed in a mail stays text: only `#` headings make headings, or a line above a `---` signature or a table's rule would become one.

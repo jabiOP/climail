@@ -77,7 +77,17 @@ func (f FileStore) write(all map[string]*oauth2.Token) error {
 	if err := os.MkdirAll(filepath.Dir(f.Path), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(f.Path, b, 0o600)
+	// Replaced whole: another process may be reading it, and a write cut short would lose every login.
+	tmp, err := os.CreateTemp(filepath.Dir(f.Path), ".token-*") // 0600
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	_, err = tmp.Write(b)
+	if err := errors.Join(err, tmp.Close()); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), f.Path)
 }
 
 func (f FileStore) Load(account string) (*oauth2.Token, error) {
@@ -130,7 +140,12 @@ func (s FallbackStore) Save(account string, tok *oauth2.Token) error {
 }
 
 func (s FallbackStore) Delete(account string) error {
-	return errors.Join(s.Primary.Delete(account), s.Secondary.Delete(account))
+	_, missing := s.Secondary.Load(account)
+	err := s.Primary.Delete(account)
+	if missing == nil { // it's in the file because the keyring doesn't work here
+		err = nil
+	}
+	return errors.Join(err, s.Secondary.Delete(account))
 }
 
 // DefaultTokenStore is the keyring with a file fallback.

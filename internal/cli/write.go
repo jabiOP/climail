@@ -52,7 +52,9 @@ func newActionCmds(app *App) []*cobra.Command {
 					return err
 				}
 				if len(args) == 1 && args[0] == "-" {
-					args = idsFromStdin(app)
+					if args, err = idsFromStdin(app); err != nil {
+						return err
+					}
 				}
 				var threads []model.Thread
 				for _, id := range args {
@@ -85,13 +87,14 @@ func conversations(n int) string {
 }
 
 // idsFromStdin reads the first word of each non-empty line.
-func idsFromStdin(app *App) []string {
+func idsFromStdin(app *App) ([]string, error) {
 	var ids []string
 	sc := bufio.NewScanner(app.Stdin)
+	sc.Buffer(nil, 16<<20) // a long subject makes a long line
 	for sc.Scan() {
 		if f := strings.Fields(sc.Text()); len(f) > 0 {
 			ids = append(ids, f[0])
 		}
 	}
-	return ids
+	return ids, sc.Err()
 }

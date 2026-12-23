@@ -30,3 +30,25 @@ func TestPage_BlocksScriptsAndSetsTheCharsetFirst(t *testing.T) {
 		}
 	}
 }
+
+// A mail can put the tag the policy goes after where the policy does
+// nothing: in a comment, or after a script.
+func TestPage_PolicyCannotBeSidestepped(t *testing.T) {
+	for _, html := range []string{
+		`<!-- <head> --><script>evil()</script>`,
+		`<script>evil()</script><head></head>`,
+		`<script>evil()</script><!doctype html>`,
+		"<p title='\xff\xff\xff\xff\xff\xff\xff\xff'></p><script>evil()</script><head>",
+		`<!-- --><!doctype html><script>evil()</script>`,
+	} {
+		got := browser.Page(html)
+		csp := strings.Index(got, `<meta http-equiv="Content-Security-Policy"`)
+		if csp > strings.Index(got, "<script") || strings.Contains(got[:csp], "<!--") {
+			t.Errorf("Page(%q) = %q", html, got)
+		}
+	}
+}
+
+func TestPage_InvalidUTF8DoesNotPanic(t *testing.T) {
+	browser.Page(strings.Repeat("\xff", 100) + "<head>") // lower-casing it makes it longer
+}

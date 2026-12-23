@@ -50,6 +50,7 @@ func Run(ctx context.Context, app *App, args []string) int {
 	err := root.ExecuteContext(ctx)
 	if err != nil && err.Error() != "" {
 		fmt.Fprintln(app.Stderr, "climail:", err)
+		app.hintLogin(err)
 	}
 	return exitCode(err)
 }
@@ -127,6 +128,7 @@ func NewRootCmd(app *App) *cobra.Command {
 					return fmt.Errorf("account_at_launch: %w", err)
 				}
 			}
+			app.pruneOpened()
 			return tui.Run(cmd.Context(), d)
 		},
 	}
@@ -150,6 +152,7 @@ func tuiDeps(app *App, svc *service.Service) tui.Deps {
 			_, err := app.SyncNow(ctx, progress) // skipped quietly if another process is syncing
 			return err
 		},
+		Flush:             func(ctx context.Context, account string) { app.PushAfterWrite(ctx, account, false) },
 		Now:               app.Now,
 		SyncInterval:      app.Config.SyncInterval.Duration,
 		SendDelay:         app.Config.SendDelay.Duration,

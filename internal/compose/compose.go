@@ -77,7 +77,7 @@ func (d Draft) Sender() string {
 }
 
 // ReplyTarget is the message a reply answers: the conversation's latest
-// from someone else, else its latest. sendAs are the account's other
+// from someone else, else its latest sent. sendAs are the account's other
 // addresses.
 func ReplyTarget(t model.Thread, account string, sendAs ...string) model.Message {
 	for i := len(t.Messages) - 1; i >= 0; i-- {
@@ -85,7 +85,17 @@ func ReplyTarget(t model.Thread, account string, sendAs ...string) model.Message
 			return t.Messages[i]
 		}
 	}
-	return t.Latest()
+	return Finished(t.Messages)[len(Finished(t.Messages))-1]
+}
+
+// Finished are a conversation's messages without its unsent drafts; just
+// drafts, as they are.
+func Finished(msgs []model.Message) []model.Message {
+	out := slices.DeleteFunc(slices.Clone(msgs), func(m model.Message) bool { return m.Has(model.Draft) })
+	if len(out) == 0 {
+		return msgs
+	}
+	return out
 }
 
 // Reply drafts a reply to orig, one of the conversation's messages (usually
@@ -121,10 +131,13 @@ func Reply(t model.Thread, orig model.Message, account string, all bool, now tim
 	}
 	to = others(to, account, sendAs, nil)
 	cc = others(cc, account, sendAs, to)
+	if len(to) == 0 && len(cc) == 0 { // a note to myself
+		to = []model.Address{orig.From}
+	}
 	attr := fmt.Sprintf("On %s, %s wrote:", output.MessageDate(orig.Date, now), orig.From)
 	text := attr + "\n" + quote(orig.Body)
 	return Draft{
-		Account: account, From: from, To: addresses(to), Cc: addresses(cc),
+		Account: account, From: from, To: recipients(to), Cc: recipients(cc),
 		Subject:  prefixed("Re: ", orig.Subject),
 		Body:     "\n\n" + text,
 		ThreadID: t.ID, InReplyTo: orig.MessageID,
@@ -195,13 +208,13 @@ func FromDraft(m model.Message, account string, attach []string) Draft {
 	}
 	var files []string
 	for i, path := range attach { // the pictures the quote shows stay inline
-		if i < len(m.Attachments) && m.Attachments[i].ContentID != "" && strings.Contains(q.HTML, "cid:"+m.Attachments[i].ContentID) {
+		if i < len(m.Attachments) && m.Attachments[i].ContentID != "" && model.ShowsInline(q.HTML, m.Attachments[i].ContentID) {
 			q.Inline = append(q.Inline, Inline{ContentID: m.Attachments[i].ContentID, Path: path})
 		} else {
 			files = append(files, path)
 		}
 	}
-	d := Draft{Account: account, To: addresses(m.To), Cc: addresses(m.Cc), Bcc: addresses(m.Bcc), Subject: m.Subject,
+	d := Draft{Account: account, To: recipients(m.To), Cc: recipients(m.Cc), Bcc: recipients(m.Bcc), Subject: m.Subject,
 		Body: body, Attach: files, DraftID: m.ID, InReplyTo: m.InReplyTo, References: m.References, Quoted: q, Signature: sig}
 	if m.From.Email != "" && !strings.EqualFold(m.From.Email, account) { // written to go from another of its addresses
 		d.From = m.From.Email
@@ -212,12 +225,12 @@ func FromDraft(m model.Message, account string, attach []string) Draft {
 	return d
 }
 
-// others drops the account itself and addresses already in skip, and duplicates.
 // mine says whether email is one of the account's addresses.
 func mine(email, account string, sendAs []string) bool {
 	return strings.EqualFold(email, account) || slices.ContainsFunc(sendAs, func(a string) bool { return strings.EqualFold(a, email) })
 }
 
+// others drops the account itself and addresses already in skip, and duplicates.
 func others(as []model.Address, account string, sendAs []string, skip []model.Address) []model.Address {
 	var out []model.Address
 	for _, a := range as {
@@ -229,7 +242,17 @@ func others(as []model.Address, account string, sendAs []string, skip []model.Ad
 	return out
 }
 
+// addresses are as shown, in a forward's header.
 func addresses(as []model.Address) string { return output.Addresses(as) }
+
+// recipients are addresses as a draft's To, Cc or Bcc, which Parse reads back.
+func recipients(as []model.Address) string {
+	out := make([]string, len(as))
+	for i, a := range as {
+		out[i] = formatAddress(a)
+	}
+	return strings.Join(out, ", ")
+}
 
 // prefixed adds "Re: " or "Fwd: " unless the subject already starts with it.
 func prefixed(prefix, subject string) string {
@@ -251,10 +274,16 @@ func quote(body string) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
+// oneLine keeps a header on its line: what a mail put after a line break
+// would be read as headers of its own ("Bcc: …").
+var oneLine = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ")
+
 // Text is the draft as the file the user edits: headers, From first, a blank line, the body.
 func (d Draft) Text() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "From: %s\nTo: %s\nCc: %s\nBcc: %s\nSubject: %s\n", d.Sender(), d.To, d.Cc, d.Bcc, d.Subject)
+	for _, h := range [][2]string{{"From", d.Sender()}, {"To", d.To}, {"Cc", d.Cc}, {"Bcc", d.Bcc}, {"Subject", d.Subject}} {
+		fmt.Fprintf(&b, "%s: %s\n", h[0], oneLine.Replace(h[1]))
+	}
 	if len(d.Attach) == 0 {
 		b.WriteString("Attach: \n")
 	}
@@ -288,11 +317,11 @@ func Parse(text string, base Draft) (Draft, error) {
 				d.From = value
 			}
 		case "to":
-			d.To = value
+			d.To = joined(d.To, value)
 		case "cc":
-			d.Cc = value
+			d.Cc = joined(d.Cc, value)
 		case "bcc":
-			d.Bcc = value
+			d.Bcc = joined(d.Bcc, value)
 		case "subject":
 			d.Subject = value
 		case "attach":
@@ -305,6 +334,14 @@ func Parse(text string, base Draft) (Draft, error) {
 	}
 	d.Body = strings.TrimRight(body, " \t\n") + "\n"
 	return d, nil
+}
+
+// joined adds a second To, Cc or Bcc line's recipients to the first's.
+func joined(a, b string) string {
+	if a == "" || b == "" {
+		return a + b
+	}
+	return strings.TrimRight(a, ", ") + ", " + b
 }
 
 // Check finds what would stop the draft from being sent.
@@ -482,6 +519,7 @@ func pick(query string, matches []model.Address) (model.Address, error) {
 // formatAddress writes an address the way Parse reads it back, quoting
 // names with characters that would split it.
 func formatAddress(a model.Address) string {
+	a.Name = strings.Join(strings.Fields(output.Clean(a.Name)), " ")
 	if strings.ContainsAny(a.Name, `,;:<>@"()[]\.`) {
 		a.Name = `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(a.Name) + `"`
 	}

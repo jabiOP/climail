@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -83,7 +82,7 @@ func (a *App) ViewHTML(ctx context.Context, account, messageID string) (string, 
 	for _, i := range sent.InlineImages() { // pictures pasted in, embedded in the page
 		att := sent.Attachments[i]
 		if data, err := fetch(ctx, messageID, i); err == nil { // else that picture is missing
-			html = strings.ReplaceAll(html, "cid:"+att.ContentID, "data:"+att.MimeType+";base64,"+base64.StdEncoding.EncodeToString(data))
+			html = model.ReplaceInline(html, att.ContentID, "data:"+att.MimeType+";base64,"+base64.StdEncoding.EncodeToString(data))
 		}
 	}
 	dir := a.Paths.OpenDir()
@@ -109,8 +108,20 @@ func (a *App) forwardFiles(ctx context.Context, account string, msg model.Messag
 	return a.Download(ctx, account, refs, dir)
 }
 
+// keepOpened is how many days files opened or forwarded stay in the data
+// folder: long enough for a draft left open, or an attachment still edited.
+const keepOpened = 30
+
+// pruneOpened removes the older ones. That failing must not stop the command.
+func (a *App) pruneOpened() {
+	if err := download.Prune(a.Paths.OpenDir(), a.Now().AddDate(0, 0, -keepOpened)); err != nil {
+		fmt.Fprintln(a.Stderr, "climail: warning: couldn't remove old opened files:", err)
+	}
+}
+
 // composeDir is a new folder for the files of a reply or forward.
 func (a *App) composeDir(prefix string) string {
+	a.pruneOpened()
 	return filepath.Join(a.Paths.OpenDir(), prefix+a.Now().Format("20060102-150405.000"))
 }
 
@@ -136,7 +147,7 @@ func newAttachmentsCmd(app *App) *cobra.Command {
 				from[m.ID] = m.From.Short()
 			}
 			for i, r := range t.Attachments() {
-				fmt.Fprintf(app.Stdout, "%d\t%s\t%s\t%s\n", i+1, r.Filename, output.Size(r.Size), from[r.MessageID])
+				fmt.Fprintf(app.Stdout, "%d\t%s\t%s\t%s\n", i+1, output.OneLine(r.Filename), output.Size(r.Size), output.OneLine(from[r.MessageID]))
 			}
 			return nil
 		},

@@ -14,7 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/jabiOP/climail/internal/compose"
-	"github.com/jabiOP/climail/internal/model"
+	"github.com/jabiOP/climail/internal/output"
 )
 
 // draftFlags are the headers a command line can fill in.
@@ -113,9 +113,9 @@ func newForwardCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			msgs := []model.Message{t.Latest()}
-			if all {
-				msgs = slices.DeleteFunc(slices.Clone(t.Messages), func(m model.Message) bool { return m.Has(model.Draft) })
+			msgs := slices.Clone(compose.Finished(t.Messages))
+			if !all {
+				msgs = msgs[len(msgs)-1:]
 			}
 			dir := app.composeDir("forward-")
 			var files []string
@@ -178,7 +178,7 @@ func (a *App) editAndSend(ctx context.Context, base compose.Draft) error {
 	}
 	for {
 		if err := a.Edit(path, compose.StartLine(base)); err != nil {
-			return fmt.Errorf("editor: %w (set $EDITOR to the one you use)", err)
+			return fmt.Errorf("editor: %w (set $EDITOR to the one you use); the draft is in %s", err, path)
 		}
 		text, err := os.ReadFile(path)
 		if err != nil {
@@ -249,6 +249,9 @@ func (a *App) queue(ctx context.Context, d compose.Draft, path string) error {
 		return err
 	}
 	if err := svc.Send(ctx, d, a.Now()); err != nil {
+		if path != "" {
+			err = fmt.Errorf("%w (the draft is in %s)", err, path)
+		}
 		return err
 	}
 	if path != "" {
@@ -325,7 +328,7 @@ In a pipe it prints TSV: address, name; that suits editor completion (e.g. vim's
 				if app.IsTTY {
 					fmt.Fprintln(app.Stdout, p)
 				} else {
-					fmt.Fprintf(app.Stdout, "%s\t%s\n", p.Email, p.Name)
+					fmt.Fprintf(app.Stdout, "%s\t%s\n", output.OneLine(p.Email), output.OneLine(p.Name))
 				}
 			}
 			return nil
@@ -361,7 +364,7 @@ func newOutboxCmd(app *App) *cobra.Command {
 				if o.Failed != "" {
 					state = "refused: " + o.Failed
 				}
-				fmt.Fprintf(app.Stdout, "%d\t%s\t%s\n", o.ID, o.Summary, state)
+				fmt.Fprintf(app.Stdout, "%d\t%s\t%s\n", o.ID, output.OneLine(o.Summary), output.OneLine(state))
 			}
 			return nil
 		},

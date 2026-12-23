@@ -17,14 +17,19 @@ func HTMLToText(src string) string {
 	var b strings.Builder
 	var links []string
 	var href string // the link being read, until its </a>
-	skip := 0       // inside <script>, <style>, <head>…
+	skip := 0       // inside <script>, <style>, <title>
+	pre := 0        // inside <pre>: spaces and line breaks are kept
 	for {
 		tt := z.Next()
 		switch tt {
 		case html.ErrorToken:
 			return finish(b.String(), links)
 		case html.TextToken:
-			if skip == 0 {
+			switch {
+			case skip > 0:
+			case pre > 0:
+				b.WriteString(strings.NewReplacer("\r\n", "\n", " ", keptSpace, "\t", keptTab).Replace(string(z.Text())))
+			default:
 				b.WriteString(collapse(string(z.Text())))
 			}
 		case html.StartTagToken, html.SelfClosingTagToken, html.EndTagToken:
@@ -37,10 +42,10 @@ func HTMLToText(src string) string {
 				attrs[string(k)] = string(v)
 			}
 			switch tag {
-			case "script", "style", "head", "title":
-				if tt == html.StartTagToken {
+			case "script", "style", "title": // the rest of <head> has no text, and its </head> may be left out
+				if tt != html.EndTagToken { // "<script/>" too: HTML ignores the slash
 					skip++
-				} else if tt == html.EndTagToken && skip > 0 {
+				} else if skip > 0 {
 					skip--
 				}
 				continue
@@ -67,6 +72,11 @@ func HTMLToText(src string) string {
 				b.WriteString(" ")
 			case blockTags[tag]:
 				b.WriteString("\n\n")
+				if tag == "pre" && tt == html.StartTagToken {
+					pre++
+				} else if tag == "pre" && pre > 0 {
+					pre--
+				}
 			}
 		}
 	}
@@ -77,6 +87,9 @@ var blockTags = map[string]bool{
 	"h1": true, "h2": true, "h3": true, "h4": true, "h5": true, "h6": true, "hr": true, "section": true,
 	"article": true, "header": true, "footer": true, "pre": true,
 }
+
+// Spaces and tabs of preformatted text, until its lines are trimmed.
+const keptSpace, keptTab = "\x00", "\x01"
 
 var spaces = regexp.MustCompile(`[ \t\r\n\f\x{00a0}]+`)
 
@@ -91,6 +104,7 @@ func finish(text string, links []string) string {
 		lines[i] = strings.TrimSpace(l)
 	}
 	text = strings.TrimSpace(blankLines.ReplaceAllString(strings.Join(lines, "\n"), "\n\n"))
+	text = strings.NewReplacer(keptSpace, " ", keptTab, "\t").Replace(text)
 	if len(links) == 0 {
 		return text
 	}

@@ -110,15 +110,22 @@ just installed. 'make install' runs it after building.`,
 func newDaemonUninstallCmd(app *App) *cobra.Command {
 	return &cobra.Command{
 		Use:   "uninstall",
-		Short: "Remove the service file written by 'daemon install'",
+		Short: "Stop the daemon and remove the service file written by 'daemon install'",
 		Args:  exactArgs(0),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			unit, err := thisOSUnit(app)
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(app.Stderr, "First stop it with:\n\n  %s\n\n", unit.Disable)
-			if err := os.Remove(unit.Path); err != nil && !os.IsNotExist(err) {
+			if _, err := os.Stat(unit.Path); errors.Is(err, fs.ErrNotExist) {
+				fmt.Fprintln(app.Stderr, "No daemon installed; nothing to remove.")
+				return nil
+			}
+			// Before removing the file: the command that stops it needs it.
+			if err := runService(unit.Disable, app.Stdout, app.Stderr); err != nil {
+				fmt.Fprintf(app.Stderr, "climail: warning: couldn't stop the daemon (%s): %v\n", unit.Disable, err)
+			}
+			if err := os.Remove(unit.Path); err != nil {
 				return err
 			}
 			fmt.Fprintf(app.Stderr, "Removed %s\n", unit.Path)

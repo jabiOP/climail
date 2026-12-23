@@ -19,7 +19,7 @@ import (
 
 type record struct {
 	id       uint64
-	kind     string // "added", "deleted", "labels"
+	kind     string // "added", "deleted", "labels", "arrives" (see model.Arrives)
 	message  string
 	threadID string
 }
@@ -85,6 +85,9 @@ func (f *Fake) Relabel(id string, add, remove []string) {
 	m.Labels = model.ApplyDelta(m.Labels, add, remove)
 	f.msgs[id] = m
 	f.record("labels", m)
+	if model.Arrives(add, remove) {
+		f.record("arrives", m)
+	}
 }
 
 // Delete removes a message for good, as if from another device.
@@ -240,7 +243,7 @@ func (f *Fake) History(ctx context.Context, start uint64) (model.Changes, uint64
 			continue
 		}
 		switch r.kind {
-		case "added":
+		case "added", "arrives":
 			ch.Threads = append(ch.Threads, r.threadID)
 		case "deleted":
 			ch.Deleted = append(ch.Deleted, r.message)
@@ -271,6 +274,9 @@ func (f *Fake) change(method, id string, add, remove []string) error {
 	m.Labels = model.ApplyDelta(m.Labels, add, remove)
 	f.msgs[id] = m
 	f.record("labels", m)
+	if model.Arrives(add, remove) {
+		f.record("arrives", m)
+	}
 	return nil
 }
 
