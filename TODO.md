@@ -64,9 +64,11 @@ Last updated: 2026-12-22
 
 ## Known issues
 
-- The fixes of 2026-12-22 (a send in progress outliving a cancelled sync, longer time limits for mail with files, mail
-  moved to the Inbox elsewhere being fetched, `daemon uninstall` stopping the daemon) were tested on the fake Gmail and
-  local servers only, not on a real account or on macOS.
+- Of the fixes of 2026-12-22, longer time limits for mail with files is tested on the fake Gmail only: on a real
+  account (macOS, 2026-12-23) a 15 MB attachment went in about 6s, well inside the old 30s limit. Tested on real
+  accounts then: a send in progress outliving a cancelled sync (once), mail moved to the Inbox elsewhere being fetched,
+  `daemon uninstall` stopping the daemon.
+- A send that outlives the CLI's `sync_timeout` still warns "saved here; not sent to Gmail yet", though it was sent.
 
 ## Decisions
 
